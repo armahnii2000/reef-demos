@@ -668,4 +668,49 @@ function init(){resize();addEventListener('resize',resize);
   audit:()=>FLORA.concat(FAUNA).filter(i=>i.vis>0).map(i=>({kind:i.kind,type:i.type,c:i.center(),inView:inView(i)}))};}
 setTimeout(()=>{try{terrain=buildTerrain();maskHalf=mkCanvas(W/2,H/2);maskHalf.getContext('2d').drawImage(terrain.mask,0,0,W/2,H/2);farHills=buildFarHills();buildFX();buildScene();caustics(0);init();document.body.classList.add('ready');}catch(e){console.error(e);}},30);
 
-</script></body></html>
+</script><style>
+/* phone-fit shim (hosted copies only): Grok's canvas has no CSS size, so on any
+   high-density screen (iPhone dpr 3, retina dpr 2) the browser lays the canvas out at
+   its raw pixel size and only a zoomed top-left slice of the scene is ever visible.
+   Pin the canvas to the viewport. */
+#c{width:100%;height:100%}
+/* keep Grok's control panel on-screen on phones */
+@media (max-width:640px){
+ #panel{max-width:96vw;padding:9px 10px 11px}
+ .row{flex-wrap:wrap;justify-content:center;row-gap:6px}
+ label{gap:6px}
+ input[type=range]{width:104px}
+}
+</style>
+<script>
+/* phone-fit shim (hosted copies only): Grok's resize() caps the visible world at the
+   central 1280 of 1600 units and, on portrait phones, squeezes the 900-tall scene into
+   a short strip at the very bottom behind the panel. On phone-size screens this shim
+   re-fits the view (after Grok's own resize runs) so the WHOLE 1600x900 scene is
+   visible, centred, with the panel clear of it. Desktop/embed sizes are untouched.
+   Registration is deferred until after the page's own init() has registered its
+   resize listener, so on any later resize (URL-bar show/hide, rotation) Grok's
+   resize runs first and this fit runs last. */
+setTimeout(function(){
+  function fit(){
+    var w=innerWidth,h=innerHeight;
+    if(!(w<=640||h<=480))return;
+    var dpr=view.dpr||1, sc=Math.min(w/W,h/H)*dpr;
+    view.scale=sc;
+    view.ox=(w*dpr-W*sc)/2;
+    view.oy=(h*dpr-H*sc)/2;
+    var vx0=-view.ox/sc, vy0=-view.oy/sc, vx1=vx0+w*dpr/sc, vy1=vy0+h*dpr/sc;
+    BOUNDS.x0=Math.max(0,vx0)+20; BOUNDS.x1=Math.min(W,vx1)-20;
+    BOUNDS.y0=Math.max(0,vy0)+50; BOUNDS.y1=Math.min(650,vy1-120);
+    view.vis={x0:Math.max(0,vx0),y0:Math.max(0,vy0),x1:Math.min(W,vx1),y1:Math.min(H,vy1)};
+    var p=document.getElementById('panel').getBoundingClientRect();
+    var tw=function(px,py){return [(px*dpr-view.ox)/sc,(py*dpr-view.oy)/sc];};
+    var a=tw(p.left,p.top), b=tw(p.right,p.bottom);
+    PANEL={x0:a[0],y0:a[1],x1:b[0],y1:b[1]};
+  }
+  addEventListener('resize',fit);
+  fit();
+  var n=0, iv=setInterval(function(){ fit(); if(++n>16) clearInterval(iv); },300);
+},250);
+</script>
+</body></html>
