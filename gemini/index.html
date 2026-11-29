@@ -1,0 +1,2970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>The Reef Demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #05212e;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+    }
+
+    #reefCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Translucent floating HUD bar */
+    .hud-glass {
+      background: rgba(6, 29, 40, 0.52);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(158, 224, 232, 0.18);
+      box-shadow: 0 10px 36px rgba(2, 14, 22, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* Custom sleek range sliders */
+    input[type="range"].reef-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].reef-slider.points-track {
+      background: linear-gradient(90deg, rgba(84, 160, 170, 0.32) 0%, rgba(124, 214, 206, 0.72) 100%);
+    }
+
+    input[type="range"].reef-slider.balance-track {
+      background: linear-gradient(90deg, rgba(66, 146, 218, 0.85) 0%, rgba(164, 204, 212, 0.42) 50%, rgba(218, 96, 88, 0.85) 100%);
+    }
+
+    input[type="range"].reef-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #e9f7f6;
+      border: 2px solid rgba(12, 54, 68, 0.85);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+      transition: transform 0.14s ease, background-color 0.14s ease;
+    }
+
+    input[type="range"].reef-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.14);
+      background: #ffffff;
+    }
+
+    input[type="range"].reef-slider::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #e9f7f6;
+      border: 2px solid rgba(12, 54, 68, 0.85);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+      transition: transform 0.14s ease, background-color 0.14s ease;
+    }
+  </style>
+</head>
+<body>
+  <!-- Full-viewport living reef canvas -->
+  <canvas id="reefCanvas"></canvas>
+
+  <!-- Minimal, translucent floating control bar -->
+  <div class="fixed top-3 left-1/2 -translate-x-1/2 z-20 w-[94vw] max-w-2xl px-4 py-2.5 sm:px-5 sm:py-3 rounded-2xl hud-glass text-teal-50">
+    <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-5">
+      <!-- Points Slider -->
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between text-[11px] sm:text-xs tracking-wide text-teal-100/85 mb-1">
+          <label for="pointsSlider" class="font-medium">Points</label>
+          <span id="pointsVal" class="tabular-nums font-semibold text-teal-50">260</span>
+        </div>
+        <input
+          id="pointsSlider"
+          type="range"
+          min="0"
+          max="400"
+          step="1"
+          value="260"
+          class="reef-slider points-track"
+          aria-label="Points"
+        />
+      </div>
+
+      <!-- Balance Slider -->
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between text-[11px] sm:text-xs tracking-wide text-teal-100/85 mb-1">
+          <label for="balanceSlider" class="font-medium">Balance</label>
+          <span id="balanceVal" class="tabular-nums font-semibold text-teal-50">0</span>
+        </div>
+        <input
+          id="balanceSlider"
+          type="range"
+          min="-20"
+          max="20"
+          step="1"
+          value="0"
+          class="reef-slider balance-track"
+          aria-label="Balance"
+        />
+      </div>
+
+      <!-- Exact Synchronized Readout -->
+      <div class="sm:border-l sm:border-teal-200/15 sm:pl-4 flex items-center justify-center sm:justify-end shrink-0 pt-0.5 sm:pt-0">
+        <div
+          id="countReadout"
+          class="text-xs sm:text-[13px] font-medium tracking-wide text-teal-50/95 tabular-nums whitespace-nowrap"
+        >
+          Flora: 0 · Fauna: 0
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. DETERMINISTIC SEEDED PRNG & MATH UTILITIES
+      // =========================================================================
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const smoothstep = (e0, e1, x) => {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+
+      function lerpRGB(c1, c2, t) {
+        const k = clamp(t, 0, 1);
+        const r = Math.round(lerp(c1[0], c2[0], k));
+        const g = Math.round(lerp(c1[1], c2[1], k));
+        const b = Math.round(lerp(c1[2], c2[2], k));
+        return `rgb(${r},${g},${b})`;
+      }
+
+      function rgbaStr(c, a) {
+        return `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+      }
+
+      // =========================================================================
+      // 2. CANVAS & VIEWPORT STATE
+      // =========================================================================
+      const canvas = document.getElementById('reefCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const pointsSlider = document.getElementById('pointsSlider');
+      const balanceSlider = document.getElementById('balanceSlider');
+      const pointsValEl = document.getElementById('pointsVal');
+      const balanceValEl = document.getElementById('balanceVal');
+      const countReadoutEl = document.getElementById('countReadout');
+
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+      // Offscreen cached painterly terrain (water + distant reef + mound + sand)
+      const terrainCanvas = document.createElement('canvas');
+      const terrainCtx = terrainCanvas.getContext('2d');
+
+      // Slider state
+      const state = {
+        points: parseInt(pointsSlider.value, 10),
+        balance: parseInt(balanceSlider.value, 10),
+        lastFloraReadout: -1,
+        lastFaunaReadout: -1,
+      };
+
+      pointsSlider.addEventListener('input', () => {
+        state.points = parseInt(pointsSlider.value, 10);
+        pointsValEl.textContent = state.points;
+      });
+
+      balanceSlider.addEventListener('input', () => {
+        state.balance = parseInt(balanceSlider.value, 10);
+        balanceValEl.textContent = state.balance > 0 ? `+${state.balance}` : `${state.balance}`;
+      });
+
+      // =========================================================================
+      // 3. TERRAIN GEOMETRY (NORMALIZED 0..1 COORDINATES FOR RESPONSIVE SCALING)
+      // =========================================================================
+      // Defines the sculpted terraced limestone mound and seabed contour.
+      // Any flora/fauna anchored to the mound queries these normalized surfaces.
+      function sandSurfaceY(nx) {
+        // Gentle curved seabed rising slightly on the left and dipping softly right
+        return 0.785 + 0.025 * Math.sin(nx * Math.PI * 1.45 + 0.4) + 0.012 * Math.cos(nx * Math.PI * 3.1);
+      }
+
+      // Mound silhouette height (returns normalized Y of top surface of mound, or sandY if outside)
+      function moundSurfaceY(nx) {
+        const sY = sandSurfaceY(nx);
+        // Sculpted asymmetric terraced mound centered around nx = 0.47
+        const dx1 = (nx - 0.47) / 0.34;
+        const mainDome = Math.exp(-dx1 * dx1 * 2.15) * 0.335;
+
+        // Secondary right terrace shoulder
+        const dx2 = (nx - 0.68) / 0.17;
+        const rightShoulder = Math.exp(-dx2 * dx2 * 2.6) * 0.145;
+
+        // Secondary left terrace shoulder
+        const dx3 = (nx - 0.27) / 0.15;
+        const leftShoulder = Math.exp(-dx3 * dx3 * 2.7) * 0.165;
+
+        // Subtle organic limestone terracing steps
+        let rawH = mainDome + rightShoulder * 0.75 + leftShoulder * 0.72;
+        if (rawH < 0.008) return sY;
+
+        // Create gentle horizontal terrace shelves
+        const stepFreq = 16.0;
+        const terraceMod = 0.008 * Math.sin(rawH * stepFreq * Math.PI);
+        const cragMod = 0.007 * Math.sin(nx * 37.0) + 0.004 * Math.cos(nx * 73.0 + 1.1);
+        const finalH = Math.max(0, rawH + terraceMod + cragMod * clamp(rawH * 5, 0, 1));
+        return sY - finalH;
+      }
+
+      // =========================================================================
+      // 4. PAINTERLY STATIC TERRAIN PRE-RENDERER (CACHED OFFSCREEN)
+      // =========================================================================
+      function renderStaticTerrain() {
+        terrainCanvas.width = Math.floor(W * DPR);
+        terrainCanvas.height = Math.floor(H * DPR);
+        const tctx = terrainCtx;
+        tctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+        const rng = mulberry32(42197);
+
+        // --- A. Deep sunlit teal water gradient ---
+        const waterGrad = tctx.createLinearGradient(0, 0, 0, H);
+        waterGrad.addColorStop(0.0, '#1e8591');
+        waterGrad.addColorStop(0.14, '#136b78');
+        waterGrad.addColorStop(0.38, '#0c4e5e');
+        waterGrad.addColorStop(0.70, '#073444');
+        waterGrad.addColorStop(1.0, '#041d29');
+        tctx.fillStyle = waterGrad;
+        tctx.fillRect(0, 0, W, H);
+
+        // Soft upper-left sunlit glow bloom
+        const sunGlow = tctx.createRadialGradient(W * 0.34, H * -0.05, H * 0.04, W * 0.38, H * 0.12, Math.max(W, H) * 0.72);
+        sunGlow.addColorStop(0.0, 'rgba(154, 236, 228, 0.34)');
+        sunGlow.addColorStop(0.32, 'rgba(72, 186, 192, 0.16)');
+        sunGlow.addColorStop(0.7, 'rgba(20, 102, 118, 0.04)');
+        sunGlow.addColorStop(1.0, 'rgba(4, 29, 41, 0)');
+        tctx.fillStyle = sunGlow;
+        tctx.fillRect(0, 0, W, H);
+
+        // --- B. Distant atmospheric reef silhouettes (2 depth layers) ---
+        function drawDistantRidge(yBase, amp, freq, phase, fillCol, hazeCol) {
+          tctx.save();
+          tctx.beginPath();
+          tctx.moveTo(0, H);
+          const steps = 90;
+          for (let i = 0; i <= steps; i++) {
+            const nx = i / steps;
+            const x = nx * W;
+            const n =
+              Math.sin(nx * Math.PI * freq + phase) * amp +
+              Math.sin(nx * Math.PI * freq * 2.3 + phase * 1.7) * (amp * 0.38) +
+              Math.cos(nx * Math.PI * freq * 5.1 + phase) * (amp * 0.14);
+            const y = (yBase - Math.max(0, n + amp * 0.45)) * H;
+            tctx.lineTo(x, y);
+          }
+          tctx.lineTo(W, H);
+          tctx.closePath();
+          const g = tctx.createLinearGradient(0, (yBase - amp * 1.5) * H, 0, H * 0.88);
+          g.addColorStop(0, fillCol);
+          g.addColorStop(1, hazeCol);
+          tctx.fillStyle = g;
+          tctx.fill();
+          tctx.restore();
+        }
+
+        drawDistantRidge(0.78, 0.13, 2.2, 0.8, 'rgba(12, 69, 83, 0.50)', 'rgba(6, 39, 52, 0.72)');
+        drawDistantRidge(0.81, 0.095, 3.1, 2.5, 'rgba(9, 53, 66, 0.62)', 'rgba(5, 30, 41, 0.82)');
+
+        // --- C. Pale sunlit sand seabed with soft ripples ---
+        tctx.save();
+        tctx.beginPath();
+        tctx.moveTo(0, H);
+        const sandSteps = 120;
+        for (let i = 0; i <= sandSteps; i++) {
+          const nx = i / sandSteps;
+          tctx.lineTo(nx * W, sandSurfaceY(nx) * H);
+        }
+        tctx.lineTo(W, H);
+        tctx.closePath();
+
+        const sandGrad = tctx.createLinearGradient(W * 0.2, H * 0.75, W * 0.55, H);
+        sandGrad.addColorStop(0.0, '#7ca5a3');
+        sandGrad.addColorStop(0.18, '#a4bab1');
+        sandGrad.addColorStop(0.45, '#b8c3b4');
+        sandGrad.addColorStop(0.75, '#89a39f');
+        sandGrad.addColorStop(1.0, '#4c6d74');
+        tctx.fillStyle = sandGrad;
+        tctx.fill();
+
+        // Clip to sand for painterly ripples, warm sunlit patches, and fine grain
+        tctx.clip();
+
+        // Warm dappled sunlit sand patches
+        for (let i = 0; i < 16; i++) {
+          const sx = rng() * W;
+          const sy = H * (0.78 + rng() * 0.22);
+          const rx = W * (0.06 + rng() * 0.14);
+          const ry = H * (0.014 + rng() * 0.028);
+          const pg = tctx.createRadialGradient(sx, sy, 2, sx, sy, rx);
+          pg.addColorStop(0, 'rgba(232, 228, 204, 0.22)');
+          pg.addColorStop(0.6, 'rgba(196, 214, 198, 0.09)');
+          pg.addColorStop(1, 'rgba(196, 214, 198, 0)');
+          tctx.save();
+          tctx.translate(sx, sy);
+          tctx.scale(1, ry / rx);
+          tctx.fillStyle = pg;
+          tctx.beginPath();
+          tctx.arc(0, 0, rx, 0, Math.PI * 2);
+          tctx.fill();
+          tctx.restore();
+        }
+
+        // Gentle curved sand ripples
+        for (let r = 0; r < 22; r++) {
+          const ry = H * (0.79 + (r / 22) * 0.22);
+          const xStart = (rng() * 0.35 - 0.05) * W;
+          const xLen = W * (0.28 + rng() * 0.55);
+          tctx.beginPath();
+          tctx.moveTo(xStart, ry);
+          const segs = 16;
+          for (let s = 1; s <= segs; s++) {
+            const t = s / segs;
+            const px = xStart + t * xLen;
+            const py = ry + Math.sin(t * Math.PI * 2.5 + r) * (H * 0.0045);
+            tctx.lineTo(px, py);
+          }
+          tctx.strokeStyle = 'rgba(42, 76, 86, 0.16)';
+          tctx.lineWidth = 2.5 + (r / 22) * 3.5;
+          tctx.lineCap = 'round';
+          tctx.stroke();
+
+          tctx.beginPath();
+          tctx.moveTo(xStart, ry - 2);
+          for (let s = 1; s <= segs; s++) {
+            const t = s / segs;
+            const px = xStart + t * xLen;
+            const py = ry - 2 + Math.sin(t * Math.PI * 2.5 + r) * (H * 0.0045);
+            tctx.lineTo(px, py);
+          }
+          tctx.strokeStyle = 'rgba(232, 232, 212, 0.18)';
+          tctx.lineWidth = 1.4;
+          tctx.stroke();
+        }
+
+        // Soft ambient occlusion shadow cast by the rock mound onto the sand
+        const moundShadow = tctx.createRadialGradient(
+          W * 0.49,
+          H * 0.825,
+          W * 0.08,
+          W * 0.49,
+          H * 0.825,
+          W * 0.37
+        );
+        moundShadow.addColorStop(0, 'rgba(6, 26, 36, 0.58)');
+        moundShadow.addColorStop(0.62, 'rgba(8, 34, 46, 0.32)');
+        moundShadow.addColorStop(1, 'rgba(8, 34, 46, 0)');
+        tctx.save();
+        tctx.translate(W * 0.49, H * 0.825);
+        tctx.scale(1, 0.24);
+        tctx.fillStyle = moundShadow;
+        tctx.beginPath();
+        tctx.arc(0, 0, W * 0.37, 0, Math.PI * 2);
+        tctx.fill();
+        tctx.restore();
+
+        // Fine painterly sand pebbles & shell flecks
+        for (let i = 0; i < 240; i++) {
+          const px = rng() * W;
+          const py = H * (0.79 + rng() * 0.21);
+          const rad = 0.7 + rng() * 1.9;
+          tctx.fillStyle = rng() > 0.5 ? 'rgba(225, 224, 206, 0.26)' : 'rgba(34, 64, 74, 0.22)';
+          tctx.beginPath();
+          tctx.ellipse(px, py, rad * 1.3, rad * 0.7, rng() * Math.PI, 0, Math.PI * 2);
+          tctx.fill();
+        }
+        tctx.restore();
+
+        // --- D. Sculpted Terraced Limestone / Coral-Rock Mound ---
+        tctx.save();
+        tctx.beginPath();
+        const mStart = 0.08;
+        const mEnd = 0.90;
+        const mSteps = 160;
+        tctx.moveTo(mStart * W, sandSurfaceY(mStart) * H + H * 0.03);
+        for (let i = 0; i <= mSteps; i++) {
+          const nx = lerp(mStart, mEnd, i / mSteps);
+          const my = moundSurfaceY(nx) * H;
+          tctx.lineTo(nx * W, my);
+        }
+        // Organic curved base tucked softly into the sand
+        for (let i = mSteps; i >= 0; i--) {
+          const nx = lerp(mStart, mEnd, i / mSteps);
+          const bulge = Math.sin(((nx - mStart) / (mEnd - mStart)) * Math.PI);
+          const by = (sandSurfaceY(nx) + bulge * 0.055) * H;
+          tctx.lineTo(nx * W, by);
+        }
+        tctx.closePath();
+
+        // Rich painterly base fill for the rock mound
+        const rockGrad = tctx.createLinearGradient(W * 0.35, H * 0.44, W * 0.58, H * 0.87);
+        rockGrad.addColorStop(0.0, '#6a827d');
+        rockGrad.addColorStop(0.22, '#516c6c');
+        rockGrad.addColorStop(0.55, '#34525a');
+        rockGrad.addColorStop(0.84, '#1e3a46');
+        rockGrad.addColorStop(1.0, '#132a36');
+        tctx.fillStyle = rockGrad;
+        tctx.fill();
+
+        // Clip inside the rock mound to paint layered limestone terraces, crevices & lighting
+        tctx.clip();
+
+        // Painterly mineral blotches (warm ochre-limestone, muted mauve-coralline algae, deep slate)
+        const rockTints = [
+          [138, 146, 128], // sunlit pale limestone
+          [116, 114, 108], // warm grey-ochre
+          [94, 86, 104],   // coralline lavender-slate
+          [56, 86, 88],    // mossy reef teal
+          [32, 58, 68],    // deep crevice shadow
+        ];
+        for (let i = 0; i < 140; i++) {
+          const nx = 0.14 + rng() * 0.72;
+          const topY = moundSurfaceY(nx);
+          const botY = sandSurfaceY(nx) + 0.05;
+          const ny = lerp(topY, botY, rng());
+          const rx = W * (0.015 + rng() * 0.055);
+          const ry = H * (0.012 + rng() * 0.036);
+          const col = rockTints[Math.floor(rng() * rockTints.length)];
+          const alpha = 0.10 + rng() * 0.16;
+          const g = tctx.createRadialGradient(nx * W, ny * H, 1, nx * W, ny * H, rx);
+          g.addColorStop(0, rgbaStr(col, alpha));
+          g.addColorStop(1, rgbaStr(col, 0));
+          tctx.save();
+          tctx.translate(nx * W, ny * H);
+          tctx.rotate((rng() - 0.5) * 0.6);
+          tctx.scale(1, ry / rx);
+          tctx.fillStyle = g;
+          tctx.beginPath();
+          tctx.arc(0, 0, rx, 0, Math.PI * 2);
+          tctx.fill();
+          tctx.restore();
+        }
+
+        // Sculpted terraced limestone ledges with sunlit tops and deep underside ambient occlusion
+        const terraces = [
+          { x0: 0.34, x1: 0.59, y: 0.525, thick: 0.022 },
+          { x0: 0.25, x1: 0.48, y: 0.605, thick: 0.026 },
+          { x0: 0.47, x1: 0.72, y: 0.635, thick: 0.025 },
+          { x0: 0.19, x1: 0.45, y: 0.705, thick: 0.028 },
+          { x0: 0.44, x1: 0.77, y: 0.725, thick: 0.027 },
+          { x0: 0.28, x1: 0.68, y: 0.785, thick: 0.024 },
+        ];
+
+        for (const tr of terraces) {
+          const pts = [];
+          const segs = 24;
+          for (let s = 0; s <= segs; s++) {
+            const u = s / segs;
+            const nx = lerp(tr.x0, tr.x1, u);
+            const arch = Math.sin(u * Math.PI) * 0.012;
+            const wobble = Math.sin(u * 13 + tr.y * 20) * 0.005;
+            pts.push({ x: nx * W, y: (tr.y - arch + wobble) * H });
+          }
+
+          // Deep shadow band tucked beneath the terrace overhang
+          tctx.beginPath();
+          tctx.moveTo(pts[0].x, pts[0].y + 2);
+          for (let s = 1; s < pts.length; s++) {
+            tctx.lineTo(pts[s].x, pts[s].y + 2);
+          }
+          for (let s = pts.length - 1; s >= 0; s--) {
+            const u = s / (pts.length - 1);
+            const drop = tr.thick * H * (0.45 + 0.85 * Math.sin(u * Math.PI));
+            tctx.lineTo(pts[s].x, pts[s].y + drop);
+          }
+          tctx.closePath();
+          const shGrad = tctx.createLinearGradient(0, tr.y * H, 0, (tr.y + tr.thick * 1.4) * H);
+          shGrad.addColorStop(0, 'rgba(7, 25, 34, 0.62)');
+          shGrad.addColorStop(0.55, 'rgba(10, 32, 42, 0.32)');
+          shGrad.addColorStop(1, 'rgba(10, 32, 42, 0)');
+          tctx.fillStyle = shGrad;
+          tctx.fill();
+
+          // Warm sunlit limestone rim along the top of the ledge
+          tctx.beginPath();
+          tctx.moveTo(pts[0].x, pts[0].y);
+          for (let s = 1; s < pts.length; s++) {
+            tctx.lineTo(pts[s].x, pts[s].y);
+          }
+          tctx.strokeStyle = 'rgba(176, 198, 184, 0.34)';
+          tctx.lineWidth = Math.max(2, H * 0.0055);
+          tctx.lineCap = 'round';
+          tctx.stroke();
+        }
+
+        // Painterly vertical/diagonal rock crevices
+        for (let c = 0; c < 18; c++) {
+          const cx = (0.22 + rng() * 0.56) * W;
+          const cy = (0.52 + rng() * 0.28) * H;
+          tctx.beginPath();
+          tctx.moveTo(cx, cy);
+          let px = cx;
+          let py = cy;
+          for (let k = 0; k < 5; k++) {
+            px += (rng() - 0.48) * W * 0.018;
+            py += H * (0.012 + rng() * 0.018);
+            tctx.lineTo(px, py);
+          }
+          tctx.strokeStyle = 'rgba(8, 26, 36, 0.34)';
+          tctx.lineWidth = 1.2 + rng() * 2.0;
+          tctx.lineCap = 'round';
+          tctx.stroke();
+        }
+
+        // Top rim sunlight catching the mound crown
+        tctx.beginPath();
+        for (let i = 0; i <= mSteps; i++) {
+          const nx = lerp(mStart + 0.04, mEnd - 0.04, i / mSteps);
+          const my = moundSurfaceY(nx) * H + 1.5;
+          if (i === 0) tctx.moveTo(nx * W, my);
+          else tctx.lineTo(nx * W, my);
+        }
+        tctx.strokeStyle = 'rgba(182, 218, 206, 0.38)';
+        tctx.lineWidth = Math.max(2.5, H * 0.006);
+        tctx.stroke();
+
+        // Soft sand blend along the bottom skirt of the mound so it sits naturally in the seabed
+        const skirtGrad = tctx.createLinearGradient(0, H * 0.78, 0, H * 0.87);
+        skirtGrad.addColorStop(0, 'rgba(156, 178, 170, 0)');
+        skirtGrad.addColorStop(0.75, 'rgba(148, 172, 165, 0.38)');
+        skirtGrad.addColorStop(1, 'rgba(158, 180, 172, 0.72)');
+        tctx.fillStyle = skirtGrad;
+        tctx.fillRect(0, H * 0.77, W, H * 0.14);
+
+        tctx.restore();
+
+        // Small scattered foreground rocks & rubble near the mound skirt
+        const pebbles = [
+          { nx: 0.17, ny: 0.835, rx: 0.022, ry: 0.011 },
+          { nx: 0.21, ny: 0.852, rx: 0.014, ry: 0.007 },
+          { nx: 0.79, ny: 0.842, rx: 0.026, ry: 0.012 },
+          { nx: 0.83, ny: 0.858, rx: 0.013, ry: 0.0065 },
+          { nx: 0.35, ny: 0.865, rx: 0.017, ry: 0.008 },
+          { nx: 0.64, ny: 0.862, rx: 0.019, ry: 0.009 },
+        ];
+        for (const p of pebbles) {
+          const px = p.nx * W;
+          const py = p.ny * H;
+          const rx = p.rx * W;
+          const ry = p.ry * H;
+          // Shadow
+          tctx.fillStyle = 'rgba(7, 26, 36, 0.32)';
+          tctx.beginPath();
+          tctx.ellipse(px + rx * 0.14, py + ry * 0.45, rx * 1.05, ry * 0.7, 0, 0, Math.PI * 2);
+          tctx.fill();
+          // Rock body
+          const pg = tctx.createLinearGradient(px, py - ry, px, py + ry);
+          pg.addColorStop(0, '#6a827d');
+          pg.addColorStop(0.55, '#3b575f');
+          pg.addColorStop(1, '#1d3440');
+          tctx.fillStyle = pg;
+          tctx.beginPath();
+          tctx.ellipse(px, py, rx, ry, -0.08, 0, Math.PI * 2);
+          tctx.fill();
+        }
+      }
+
+      // =========================================================================
+      // 5. PROCEDURAL FLORA GENERATORS (PUBLISHED METHODS)
+      // =========================================================================
+
+      // --- 5A. Staghorn Coral: Stochastic L-System (Wu & Shih; Prusinkiewicz & Lindenmayer; Bourke) ---
+      // Axiom: X; X -> F[+X]F[-X]+X; F -> FF; ~20 deg with subtle stochasticity.
+      function buildStaghornGeometry(seed, iterations = 3) {
+        const rng = mulberry32(seed);
+        let str = 'X';
+        for (let it = 0; it < iterations; it++) {
+          let next = '';
+          for (let i = 0; i < str.length; i++) {
+            const ch = str[i];
+            if (ch === 'X') {
+              // Subtle stochastic variation around F[+X]F[-X]+X
+              const r = rng();
+              if (r < 0.72) next += 'F[+X]F[-X]+X';
+              else if (r < 0.88) next += 'F[-X]F[+X]-X';
+              else next += 'F[+X][-X]F+X';
+            } else if (ch === 'F') {
+              next += rng() < 0.84 ? 'FF' : 'F';
+            } else {
+              next += ch;
+            }
+          }
+          str = next;
+        }
+
+        const segments = [];
+        const stack = [];
+        let x = 0;
+        let y = 0;
+        let angle = -Math.PI / 2 + (rng() - 0.5) * 0.14;
+        let depth = 0;
+        let distFromBase = 0;
+        const baseAngle = (20 * Math.PI) / 180;
+        const baseStep = 1.0;
+
+        for (let i = 0; i < str.length; i++) {
+          const ch = str[i];
+          if (ch === 'F') {
+            const len = baseStep * (0.85 + rng() * 0.32) * Math.pow(0.92, depth * 0.35);
+            const nx = x + Math.cos(angle) * len;
+            const ny = y + Math.sin(angle) * len;
+            const nextDist = distFromBase + len;
+            segments.push({
+              x0: x,
+              y0: y,
+              x1: nx,
+              y1: ny,
+              depth,
+              dist0: distFromBase,
+              dist1: nextDist,
+            });
+            x = nx;
+            y = ny;
+            distFromBase = nextDist;
+          } else if (ch === '+') {
+            angle += baseAngle * (0.8 + rng() * 0.42);
+          } else if (ch === '-') {
+            angle -= baseAngle * (0.8 + rng() * 0.42);
+          } else if (ch === '[') {
+            stack.push({ x, y, angle, depth, distFromBase });
+            depth++;
+          } else if (ch === ']') {
+            const st = stack.pop();
+            if (st) {
+              x = st.x;
+              y = st.y;
+              angle = st.angle;
+              depth = st.depth;
+              distFromBase = st.distFromBase;
+            }
+          }
+        }
+
+        // Normalize coordinates so height = 1.0 and track maxDist for progressive Houdini-style reveal
+        let maxH = 0.001;
+        let maxDist = 0.001;
+        for (const s of segments) {
+          if (-s.y1 > maxH) maxH = -s.y1;
+          if (s.dist1 > maxDist) maxDist = s.dist1;
+        }
+        for (const s of segments) {
+          s.x0 /= maxH;
+          s.y0 /= maxH;
+          s.x1 /= maxH;
+          s.y1 /= maxH;
+          s.t0 = s.dist0 / maxDist;
+          s.t1 = s.dist1 / maxDist;
+        }
+        return segments;
+      }
+
+      // --- 5B. Wide Sea Fan (Gorgonian): Subapical Branching Inside a Uniformly Expanding Wedge ---
+      // (Sánchez et al. 2004; Cheetham et al.)
+      function buildSeaFanGeometry(seed) {
+        const rng = mulberry32(seed);
+        const segments = [];
+        const wedgeHalf = 0.68 + rng() * 0.26; // ~39..54 degrees half-angle
+
+        // Recursive subapical branching within expanding wedge
+        function growBranch(x, y, angle, len, depth, maxDepth, dist, isMain) {
+          const steps = isMain ? 3 : 2;
+          let cx = x;
+          let cy = y;
+          let curA = angle;
+          let curDist = dist;
+
+          for (let s = 0; s < steps; s++) {
+            const segLen = (len / steps) * (0.88 + rng() * 0.24);
+            // Keep angle gently guided inside the wedge envelope
+            const relAngle = curA + Math.PI / 2;
+            if (Math.abs(relAngle) > wedgeHalf) {
+              curA -= Math.sign(relAngle) * 0.16;
+            }
+            curA += (rng() - 0.5) * 0.12;
+            const nx = cx + Math.cos(curA) * segLen;
+            const ny = cy + Math.sin(curA) * segLen;
+            const nextDist = curDist + segLen;
+            segments.push({
+              x0: cx,
+              y0: cy,
+              x1: nx,
+              y1: ny,
+              depth,
+              dist0: curDist,
+              dist1: nextDist,
+            });
+
+            // Subapical lateral twigging (characteristic of gorgonians)
+            if (depth < maxDepth && s < steps - 1 && rng() < 0.78) {
+              const side = rng() < 0.5 ? -1 : 1;
+              const branchA = curA + side * (0.38 + rng() * 0.26);
+              if (Math.abs(branchA + Math.PI / 2) <= wedgeHalf * 1.06) {
+                growBranch(nx, ny, branchA, len * 0.68, depth + 1, maxDepth, nextDist, false);
+              }
+            }
+            cx = nx;
+            cy = ny;
+            curDist = nextDist;
+          }
+
+          // Apical dichotomy
+          if (depth < maxDepth) {
+            const spread = 0.26 + rng() * 0.18;
+            const aL = curA - spread;
+            const aR = curA + spread;
+            if (Math.abs(aL + Math.PI / 2) <= wedgeHalf * 1.08) {
+              growBranch(cx, cy, aL, len * (0.74 + rng() * 0.1), depth + 1, maxDepth, curDist, isMain && depth < 2);
+            }
+            if (Math.abs(aR + Math.PI / 2) <= wedgeHalf * 1.08) {
+              growBranch(cx, cy, aR, len * (0.74 + rng() * 0.1), depth + 1, maxDepth, curDist, isMain && depth < 2);
+            }
+          }
+        }
+
+        // Base holdfast trunk
+        growBranch(0, 0, -Math.PI / 2 + (rng() - 0.5) * 0.12, 0.30, 0, 4, 0, true);
+
+        let maxH = 0.001;
+        let maxDist = 0.001;
+        for (const s of segments) {
+          if (-s.y1 > maxH) maxH = -s.y1;
+          if (s.dist1 > maxDist) maxDist = s.dist1;
+        }
+        for (const s of segments) {
+          s.x0 /= maxH;
+          s.y0 /= maxH;
+          s.x1 /= maxH;
+          s.y1 /= maxH;
+          s.t0 = s.dist0 / maxDist;
+          s.t1 = s.dist1 / maxDist;
+        }
+        return segments;
+      }
+
+      // --- 5C. Plate Corals: Layered Sphere-Tree / Discoid Accretion (Max & Wyvill; Kaandorp) ---
+      // Stacked horizontal tiers with ruffled growing margins exposed to light/current.
+      function buildPlateCoralGeometry(seed) {
+        const rng = mulberry32(seed);
+        const tierCount = 2 + Math.floor(rng() * 3); // 2 to 4 overlapping tiers
+        const tiers = [];
+        for (let t = 0; t < tierCount; t++) {
+          const frac = t / Math.max(1, tierCount - 1);
+          const ox = (rng() - 0.5) * 0.55;
+          const oy = -t * (0.16 + rng() * 0.09);
+          const rx = (0.58 + rng() * 0.34) * (1 - frac * 0.22);
+          const ry = rx * (0.26 + rng() * 0.09);
+          // Fourier harmonics for Kaandorp ruffled exposed margins
+          const lobes = [];
+          for (let k = 0; k < 4; k++) {
+            lobes.push({
+              freq: 3 + k * 2 + Math.floor(rng() * 2),
+              amp: 0.055 / (k + 1) + rng() * 0.025,
+              phase: rng() * Math.PI * 2,
+            });
+          }
+          tiers.push({ ox, oy, rx, ry, lobes, tOrder: t / tierCount });
+        }
+        return tiers;
+      }
+
+      // --- 5D. Bourke L-System Plants (Bush 22.5°, Kelp/Weed 22.5°, Algae 12°) ---
+      function buildBourkePlantGeometry(seed, variant) {
+        const rng = mulberry32(seed);
+        let str = 'F';
+        let angleDeg = 22.5;
+        let iterations = 3;
+
+        if (variant === 'bush') {
+          angleDeg = 22.5;
+          iterations = 3;
+          for (let it = 0; it < iterations; it++) {
+            let next = '';
+            for (const ch of str) {
+              if (ch === 'F') next += rng() < 0.7 ? 'FF+[+F-F-F]-[-F+F+F]' : 'F+[+F-F]-[-F+F]';
+              else next += ch;
+            }
+            str = next;
+            if (str.length > 520) break;
+          }
+        } else if (variant === 'algae') {
+          angleDeg = 12.0;
+          iterations = 3;
+          for (let it = 0; it < iterations; it++) {
+            let next = '';
+            for (const ch of str) {
+              if (ch === 'F') next += 'F[+F]F[-F][F]';
+              else next += ch;
+            }
+            str = next;
+            if (str.length > 420) break;
+          }
+        } else {
+          // kelp/weed 22.5°
+          angleDeg = 22.5;
+          iterations = 3;
+          for (let it = 0; it < iterations; it++) {
+            let next = '';
+            for (const ch of str) {
+              if (ch === 'F') next += 'F[+F]F[-F]F';
+              else next += ch;
+            }
+            str = next;
+            if (str.length > 420) break;
+          }
+        }
+
+        const segments = [];
+        const stack = [];
+        let x = 0;
+        let y = 0;
+        let angle = -Math.PI / 2 + (rng() - 0.5) * 0.14;
+        let depth = 0;
+        let dist = 0;
+        const radA = (angleDeg * Math.PI) / 180;
+
+        for (let i = 0; i < str.length; i++) {
+          const ch = str[i];
+          if (ch === 'F') {
+            const len = (0.85 + rng() * 0.3) * Math.pow(0.92, depth * 0.4);
+            const nx = x + Math.cos(angle) * len;
+            const ny = y + Math.sin(angle) * len;
+            const nd = dist + len;
+            segments.push({ x0: x, y0: y, x1: nx, y1: ny, depth, dist0: dist, dist1: nd });
+            x = nx;
+            y = ny;
+            dist = nd;
+          } else if (ch === '+') {
+            angle += radA * (0.85 + rng() * 0.3);
+          } else if (ch === '-') {
+            angle -= radA * (0.85 + rng() * 0.3);
+          } else if (ch === '[') {
+            stack.push({ x, y, angle, depth, dist });
+            depth++;
+          } else if (ch === ']') {
+            const st = stack.pop();
+            if (st) {
+              x = st.x;
+              y = st.y;
+              angle = st.angle;
+              depth = st.depth;
+              dist = st.dist;
+            }
+          }
+        }
+
+        let maxH = 0.001;
+        let maxDist = 0.001;
+        for (const s of segments) {
+          if (-s.y1 > maxH) maxH = -s.y1;
+          if (s.dist1 > maxDist) maxDist = s.dist1;
+        }
+        for (const s of segments) {
+          s.x0 /= maxH;
+          s.y0 /= maxH;
+          s.x1 /= maxH;
+          s.y1 /= maxH;
+          s.t0 = s.dist0 / maxDist;
+          s.t1 = s.dist1 / maxDist;
+        }
+        return segments;
+      }
+
+      // =========================================================================
+      // 6. CURATED ECOLOGICAL FLORA POOL (DETERMINISTIC)
+      // =========================================================================
+      const floraPool = [];
+      const anemoneAnchors = []; // Used by clownfish
+      const stemAnchors = [];    // Used by seahorses
+
+      function initFloraPool() {
+        const rng = mulberry32(90817);
+        let id = 0;
+
+        function addFlora(spec) {
+          floraPool.push({
+            id: id++,
+            swayPhase: rng() * Math.PI * 2,
+            swayFreq: 0.55 + rng() * 0.45,
+            thinRank: rng(),
+            ...spec,
+          });
+        }
+
+        // Helper to place on mound surface or slightly down onto a terrace face
+        const onMound = (nx, yOffset = 0) => ({ nx, ny: moundSurfaceY(nx) + yOffset });
+        const onSand = (nx, yOffset = 0) => ({ nx, ny: sandSurfaceY(nx) + yOffset });
+
+        // 1. Tall Swaying Kelp Stalks (back layer, flanking left & right edges of mound)
+        const kelpSpots = [
+          { nx: 0.11, ny: sandSurfaceY(0.11) + 0.015, scale: 0.36, birth: 12, layer: 0 },
+          { nx: 0.145, ny: sandSurfaceY(0.145) + 0.01, scale: 0.42, birth: 48, layer: 0 },
+          { nx: 0.185, ny: moundSurfaceY(0.185) + 0.02, scale: 0.31, birth: 115, layer: 0 },
+          { nx: 0.81, ny: moundSurfaceY(0.81) + 0.025, scale: 0.34, birth: 28, layer: 0 },
+          { nx: 0.855, ny: sandSurfaceY(0.855) + 0.012, scale: 0.44, birth: 74, layer: 0 },
+          { nx: 0.895, ny: sandSurfaceY(0.895) + 0.02, scale: 0.33, birth: 165, layer: 0 },
+        ];
+        for (const k of kelpSpots) {
+          const blades = [];
+          const count = 9 + Math.floor(rng() * 5);
+          for (let b = 0; b < count; b++) {
+            blades.push({
+              u: 0.15 + (b / count) * 0.82,
+              side: b % 2 === 0 ? -1 : 1,
+              len: 0.12 + rng() * 0.12,
+              wid: 0.026 + rng() * 0.016,
+              phase: rng() * Math.PI * 2,
+            });
+          }
+          addFlora({
+            type: 'kelp',
+            nx: k.nx,
+            ny: k.ny,
+            scale: k.scale,
+            birthPoint: k.birth,
+            layer: k.layer,
+            blades,
+            tint: rng(),
+          });
+          stemAnchors.push({ nx: k.nx, ny: k.ny - k.scale * 0.55 });
+        }
+
+        // 2. Wide Sea Fans (Gorgonians, muted violet)
+        const fanSpots = [
+          { ...onMound(0.25, 0.012), scale: 0.165, birth: 34, layer: 0 },
+          { ...onMound(0.39, 0.018), scale: 0.19, birth: 92, layer: 0 },
+          { ...onMound(0.61, 0.015), scale: 0.175, birth: 60, layer: 0 },
+          { ...onMound(0.73, 0.022), scale: 0.155, birth: 182, layer: 0 },
+          { ...onMound(0.52, 0.075), scale: 0.14, birth: 245, layer: 1 },
+          { ...onMound(0.32, 0.085), scale: 0.135, birth: 310, layer: 1 },
+        ];
+        for (const f of fanSpots) {
+          addFlora({
+            type: 'seafan',
+            nx: f.nx,
+            ny: f.ny,
+            scale: f.scale,
+            birthPoint: f.birth,
+            layer: f.layer,
+            segments: buildSeaFanGeometry(Math.floor(rng() * 1e6)),
+            hueShift: (rng() - 0.5) * 14,
+          });
+          stemAnchors.push({ nx: f.nx, ny: f.ny - f.scale * 0.5 });
+        }
+
+        // 3. Branching Staghorn Coral (soft rose & dusty orange)
+        const stagSpots = [
+          { ...onMound(0.45, 0.01), scale: 0.145, birth: 18, palette: 'rose', layer: 0 },
+          { ...onMound(0.54, 0.015), scale: 0.135, birth: 42, palette: 'orange', layer: 0 },
+          { ...onMound(0.34, 0.025), scale: 0.125, birth: 78, palette: 'orange', layer: 1 },
+          { ...onMound(0.66, 0.02), scale: 0.13, birth: 112, palette: 'rose', layer: 1 },
+          { ...onMound(0.41, 0.115), scale: 0.115, birth: 148, palette: 'rose', layer: 1 },
+          { ...onMound(0.58, 0.125), scale: 0.12, birth: 196, palette: 'orange', layer: 1 },
+          { ...onMound(0.27, 0.11), scale: 0.105, birth: 238, palette: 'rose', layer: 1 },
+          { ...onMound(0.71, 0.095), scale: 0.11, birth: 288, palette: 'orange', layer: 1 },
+          { ...onMound(0.49, 0.19), scale: 0.105, birth: 342, palette: 'rose', layer: 1 },
+        ];
+        for (const st of stagSpots) {
+          addFlora({
+            type: 'staghorn',
+            nx: st.nx,
+            ny: st.ny,
+            scale: st.scale,
+            birthPoint: st.birth,
+            layer: st.layer,
+            palette: st.palette,
+            segments: buildStaghornGeometry(Math.floor(rng() * 1e6), 3),
+          });
+        }
+
+        // 4. Flat Plate Corals (stacked on terraced ledges)
+        const plateSpots = [
+          { nx: 0.43, ny: 0.542, scale: 0.088, birth: 24, palette: 0, layer: 1 },
+          { nx: 0.56, ny: 0.565, scale: 0.078, birth: 68, palette: 1, layer: 1 },
+          { nx: 0.31, ny: 0.625, scale: 0.082, birth: 105, palette: 2, layer: 1 },
+          { nx: 0.64, ny: 0.648, scale: 0.086, birth: 138, palette: 0, layer: 1 },
+          { nx: 0.38, ny: 0.712, scale: 0.092, birth: 174, palette: 1, layer: 1 },
+          { nx: 0.54, ny: 0.732, scale: 0.084, birth: 222, palette: 2, layer: 1 },
+          { nx: 0.72, ny: 0.735, scale: 0.074, birth: 276, palette: 0, layer: 1 },
+          { nx: 0.24, ny: 0.722, scale: 0.072, birth: 328, palette: 1, layer: 1 },
+        ];
+        for (const pl of plateSpots) {
+          addFlora({
+            type: 'plate',
+            nx: pl.nx,
+            ny: pl.ny,
+            scale: pl.scale,
+            birthPoint: pl.birth,
+            layer: pl.layer,
+            palette: pl.palette,
+            tiers: buildPlateCoralGeometry(Math.floor(rng() * 1e6)),
+          });
+        }
+
+        // 5. Sea Anemones (soft undulating tentacles, homes for clownfish)
+        const anemSpots = [
+          { nx: 0.48, ny: 0.618, scale: 0.056, birth: 54, palette: 0, layer: 1 },
+          { nx: 0.35, ny: 0.688, scale: 0.052, birth: 126, palette: 1, layer: 1 },
+          { nx: 0.61, ny: 0.715, scale: 0.055, birth: 208, palette: 2, layer: 1 },
+          { nx: 0.45, ny: 0.775, scale: 0.050, birth: 298, palette: 0, layer: 1 },
+        ];
+        for (const an of anemSpots) {
+          const tentacles = [];
+          const tCount = 26 + Math.floor(rng() * 8);
+          for (let t = 0; t < tCount; t++) {
+            const u = t / (tCount - 1);
+            tentacles.push({
+              ox: (u - 0.5) * 1.35 + (rng() - 0.5) * 0.14,
+              oy: (rng() - 0.5) * 0.18,
+              angle: -Math.PI / 2 + (u - 0.5) * 1.45 + (rng() - 0.5) * 0.16,
+              len: 0.72 + rng() * 0.42,
+              phase: rng() * Math.PI * 2,
+              depthRow: rng(),
+            });
+          }
+          tentacles.sort((a, b) => a.depthRow - b.depthRow);
+          addFlora({
+            type: 'anemone',
+            nx: an.nx,
+            ny: an.ny,
+            scale: an.scale,
+            birthPoint: an.birth,
+            layer: an.layer,
+            palette: an.palette,
+            tentacles,
+          });
+          anemoneAnchors.push({ nx: an.nx, ny: an.ny - an.scale * 0.55 });
+        }
+
+        // 6. Bourke L-System Reef Bushes, Algae & Sea Grass Tufts
+        const plantSpots = [
+          { ...onSand(0.06, 0.03), scale: 0.13, birth: 8, variant: 'seagrass', layer: 1 },
+          { ...onSand(0.19, 0.04), scale: 0.11, birth: 38, variant: 'seagrass', layer: 1 },
+          { ...onSand(0.28, 0.055), scale: 0.10, birth: 86, variant: 'seagrass', layer: 1 },
+          { ...onSand(0.75, 0.045), scale: 0.115, birth: 64, variant: 'seagrass', layer: 1 },
+          { ...onSand(0.92, 0.03), scale: 0.135, birth: 132, variant: 'seagrass', layer: 1 },
+          { ...onSand(0.67, 0.06), scale: 0.095, birth: 230, variant: 'seagrass', layer: 1 },
+          { ...onMound(0.22, 0.05), scale: 0.095, birth: 98, variant: 'bush', layer: 1 },
+          { ...onMound(0.49, 0.085), scale: 0.088, birth: 158, variant: 'algae', layer: 1 },
+          { ...onMound(0.68, 0.06), scale: 0.092, birth: 192, variant: 'weed', layer: 1 },
+          { ...onMound(0.37, 0.18), scale: 0.085, birth: 262, variant: 'bush', layer: 1 },
+          { ...onMound(0.58, 0.21), scale: 0.082, birth: 318, variant: 'algae', layer: 1 },
+          { ...onMound(0.29, 0.16), scale: 0.088, birth: 356, variant: 'weed', layer: 1 },
+          { ...onSand(0.41, 0.068), scale: 0.09, birth: 378, variant: 'seagrass', layer: 1 },
+          { ...onSand(0.83, 0.055), scale: 0.105, birth: 392, variant: 'seagrass', layer: 1 },
+        ];
+        for (const p of plantSpots) {
+          if (p.variant === 'seagrass') {
+            const blades = [];
+            const bc = 7 + Math.floor(rng() * 5);
+            for (let b = 0; b < bc; b++) {
+              blades.push({
+                ox: (b / (bc - 1) - 0.5) * 0.75 + (rng() - 0.5) * 0.1,
+                len: 0.65 + rng() * 0.45,
+                lean: (rng() - 0.5) * 0.32,
+                phase: rng() * Math.PI * 2,
+                shade: rng(),
+              });
+            }
+            addFlora({
+              type: 'seagrass',
+              nx: p.nx,
+              ny: p.ny,
+              scale: p.scale,
+              birthPoint: p.birth,
+              layer: p.layer,
+              blades,
+            });
+          } else {
+            addFlora({
+              type: 'lsysPlant',
+              variant: p.variant,
+              nx: p.nx,
+              ny: p.ny,
+              scale: p.scale,
+              birthPoint: p.birth,
+              layer: p.layer,
+              segments: buildBourkePlantGeometry(Math.floor(rng() * 1e6), p.variant),
+              shade: rng(),
+            });
+          }
+        }
+      }
+
+      // =========================================================================
+      // 7. CURATED ECOLOGICAL FAUNA POOL (PEACEFUL, ARTICULATED + SURPRISES)
+      // =========================================================================
+      const faunaPool = [];
+
+      function initFaunaPool() {
+        const rng = mulberry32(73319);
+        let id = 0;
+
+        function addFauna(spec) {
+          faunaPool.push({
+            id: id++,
+            phase: rng() * Math.PI * 2,
+            thinRank: rng(),
+            ...spec,
+          });
+        }
+
+        // 1. Small Reef Fish in Loose Schools (Gold-peach Anthias & Sea-green Chromis)
+        // School A: Anthias (8 fish) looping gently over left-center reef
+        for (let i = 0; i < 8; i++) {
+          addFauna({
+            type: 'schoolFish',
+            species: 'anthias',
+            schoolId: 0,
+            birthPoint: 15 + i * 32,
+            offsetX: (rng() - 0.5) * 0.11,
+            offsetY: (rng() - 0.5) * 0.065,
+            size: 0.0115 + rng() * 0.004,
+            speed: 0.17 + rng() * 0.025,
+            layer: i % 2 === 0 ? 0 : 1,
+          });
+        }
+        // School B: Chromis (8 fish) looping over center-right reef
+        for (let i = 0; i < 8; i++) {
+          addFauna({
+            type: 'schoolFish',
+            species: 'chromis',
+            schoolId: 1,
+            birthPoint: 26 + i * 44,
+            offsetX: (rng() - 0.5) * 0.12,
+            offsetY: (rng() - 0.5) * 0.07,
+            size: 0.0105 + rng() * 0.0038,
+            speed: 0.15 + rng() * 0.025,
+            layer: i % 2 === 0 ? 0 : 1,
+          });
+        }
+
+        // 2. Clownfish hovering playfully at their anemones (3 individuals)
+        const clownBirths = [62, 134, 218];
+        for (let i = 0; i < 3; i++) {
+          const anchor = anemoneAnchors[i % anemoneAnchors.length] || { nx: 0.48, ny: 0.58 };
+          addFauna({
+            type: 'clownfish',
+            homeNx: anchor.nx,
+            homeNy: anchor.ny,
+            birthPoint: clownBirths[i],
+            size: 0.016 + rng() * 0.003,
+            orbitRx: 0.028 + rng() * 0.012,
+            orbitRy: 0.016 + rng() * 0.008,
+            layer: 1,
+          });
+        }
+
+        // 3. Sea Turtle gliding serenely through upper-mid water
+        addFauna({
+          type: 'turtle',
+          birthPoint: 118,
+          size: 0.062,
+          layer: 1,
+        });
+
+        // 4. Spotted Eagle / Manta Ray gliding across mid-deep water
+        addFauna({
+          type: 'ray',
+          birthPoint: 168,
+          size: 0.078,
+          layer: 0,
+        });
+
+        // 5. Seahorses curled delicately on kelp & sea-fan stems (3 individuals)
+        const shBirths = [88, 198, 306];
+        for (let i = 0; i < 3; i++) {
+          const anchor = stemAnchors[(i * 3 + 1) % stemAnchors.length] || { nx: 0.25, ny: 0.55 };
+          addFauna({
+            type: 'seahorse',
+            homeNx: anchor.nx + (i % 2 === 0 ? 0.012 : -0.012),
+            homeNy: anchor.ny + 0.02,
+            facing: i % 2 === 0 ? 1 : -1,
+            birthPoint: shBirths[i],
+            size: 0.022 + rng() * 0.004,
+            hue: i === 0 ? 'gold' : i === 1 ? 'coral' : 'amber',
+            layer: 1,
+          });
+        }
+
+        // 6. Translucent Jellyfish drifting gently (3 individuals)
+        const jellySpots = [
+          { nx: 0.16, ny: 0.26, birth: 104, size: 0.036, tint: 'lavender' },
+          { nx: 0.84, ny: 0.30, birth: 236, size: 0.032, tint: 'rose' },
+          { nx: 0.74, ny: 0.19, birth: 348, size: 0.026, tint: 'aqua' },
+        ];
+        for (const j of jellySpots) {
+          addFauna({
+            type: 'jellyfish',
+            baseNx: j.nx,
+            baseNy: j.ny,
+            birthPoint: j.birth,
+            size: j.size,
+            tint: j.tint,
+            layer: 1,
+          });
+        }
+
+        // 7. Reef Crab scuttling delicately across the pale sand (2 individuals)
+        addFauna({
+          type: 'crab',
+          homeNx: 0.31,
+          homeNy: sandSurfaceY(0.31) + 0.075,
+          rangeX: 0.085,
+          birthPoint: 76,
+          size: 0.024,
+          layer: 1,
+        });
+        addFauna({
+          type: 'crab',
+          homeNx: 0.69,
+          homeNy: sandSurfaceY(0.69) + 0.085,
+          rangeX: 0.075,
+          birthPoint: 282,
+          size: 0.021,
+          layer: 1,
+        });
+
+        // 8. Cleaner Shrimp picking over the rock ledges (3 individuals)
+        const shrimpSpots = [
+          { nx: 0.42, ny: 0.598, birth: 52, facing: 1 },
+          { nx: 0.59, ny: 0.632, birth: 156, facing: -1 },
+          { nx: 0.33, ny: 0.702, birth: 264, facing: 1 },
+        ];
+        for (const sh of shrimpSpots) {
+          addFauna({
+            type: 'shrimp',
+            homeNx: sh.nx,
+            homeNy: sh.ny,
+            facing: sh.facing,
+            birthPoint: sh.birth,
+            size: 0.017,
+            layer: 1,
+          });
+        }
+
+        // 9. SURPRISE A: Colony of Shy Garden Eels rising from the pale sand (4 individuals)
+        const eelXs = [0.785, 0.812, 0.842, 0.868];
+        for (let i = 0; i < eelXs.length; i++) {
+          const ex = eelXs[i];
+          addFauna({
+            type: 'gardenEel',
+            nx: ex,
+            ny: sandSurfaceY(ex) + 0.078 + (i % 2) * 0.018,
+            birthPoint: 142 + i * 48,
+            height: 0.068 + (i % 2) * 0.014,
+            duck: 0,
+            layer: 1,
+          });
+        }
+
+        // 10. SURPRISE B: Jewel-Toned Nudibranch gliding slowly on a sunlit ledge
+        addFauna({
+          type: 'nudibranch',
+          homeNx: 0.47,
+          homeNy: 0.522,
+          rangeX: 0.055,
+          birthPoint: 184,
+          size: 0.019,
+          layer: 1,
+        });
+
+        // 11. SURPRISE C: Giant Clam (Tridacna) nestled in a sunlit crevice
+        addFauna({
+          type: 'giantClam',
+          nx: 0.525,
+          ny: 0.724,
+          birthPoint: 96,
+          size: 0.044,
+          layer: 1,
+        });
+
+        // 12. SURPRISE D: Graceful Moorish Idol gliding peacefully around the mound
+        addFauna({
+          type: 'moorishIdol',
+          birthPoint: 214,
+          size: 0.032,
+          layer: 1,
+        });
+      }
+
+      // =========================================================================
+      // 8. AMBIENT PARTICLES (MARINE SNOW MOTES & MICRO-BUBBLES)
+      // =========================================================================
+      const motes = [];
+      const bubbles = [];
+
+      function initParticles() {
+        const rng = mulberry32(55123);
+        for (let i = 0; i < 85; i++) {
+          motes.push({
+            nx: rng(),
+            ny: rng() * 0.94,
+            r: 0.6 + rng() * 1.5,
+            speedX: (rng() - 0.35) * 0.0045,
+            speedY: (rng() - 0.5) * 0.0028,
+            alpha: 0.14 + rng() * 0.34,
+            phase: rng() * Math.PI * 2,
+          });
+        }
+        for (let i = 0; i < 16; i++) {
+          bubbles.push({
+            nx: 0.15 + rng() * 0.7,
+            ny: 0.2 + rng() * 0.7,
+            r: 1.0 + rng() * 2.1,
+            speedY: 0.018 + rng() * 0.022,
+            wobblePhase: rng() * Math.PI * 2,
+          });
+        }
+      }
+
+      // =========================================================================
+      // 9. ECOLOGICAL FILTERING (EXACT SLIDER RULES)
+      // =========================================================================
+      // Returns active flora & fauna lists for current (points, balance).
+      function getActiveOrganisms(points, balance) {
+        if (points <= 0) {
+          return { activeFlora: [], activeFauna: [] };
+        }
+
+        // Flora thinning only when balance < 0 (toward blue). At -20 => 0 flora.
+        let activeFlora = [];
+        if (balance > -20) {
+          const candidates = floraPool.filter((f) => f.birthPoint <= points);
+          if (balance < 0) {
+            const retention = (20 + balance) / 20; // 0..1
+            const keepCount = Math.round(candidates.length * retention);
+            // Deterministic thinning order
+            const ordered = candidates.slice().sort((a, b) => a.thinRank - b.thinRank);
+            activeFlora = ordered.slice(0, keepCount);
+          } else {
+            activeFlora = candidates;
+          }
+        }
+
+        // Fauna thinning only when balance > 0 (toward red). At +20 => 0 fauna.
+        let activeFauna = [];
+        if (balance < 20) {
+          const candidates = faunaPool.filter((a) => a.birthPoint <= points);
+          if (balance > 0) {
+            const retention = (20 - balance) / 20; // 0..1
+            const keepCount = Math.round(candidates.length * retention);
+            const ordered = candidates.slice().sort((a, b) => a.thinRank - b.thinRank);
+            activeFauna = ordered.slice(0, keepCount);
+          } else {
+            activeFauna = candidates;
+          }
+        }
+
+        return { activeFlora, activeFauna };
+      }
+
+      // =========================================================================
+      // 10. LIGHTING & ATMOSPHERIC EFFECTS (SURFACE, GOD RAYS, CAUSTICS)
+      // =========================================================================
+      function drawSurfaceAndGodRays(t, isForeground) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        if (!isForeground) {
+          // Soft rippling sunlit water surface band at very top
+          const surfGrad = ctx.createLinearGradient(0, 0, 0, H * 0.08);
+          surfGrad.addColorStop(0, 'rgba(182, 246, 238, 0.42)');
+          surfGrad.addColorStop(0.45, 'rgba(116, 214, 214, 0.16)');
+          surfGrad.addColorStop(1, 'rgba(40, 148, 158, 0)');
+          ctx.fillStyle = surfGrad;
+          ctx.fillRect(0, 0, W, H * 0.08);
+
+          // Gentle undulating surface light ribbons
+          for (let i = 0; i < 4; i++) {
+            ctx.beginPath();
+            const yBase = H * (0.012 + i * 0.011);
+            for (let x = 0; x <= W; x += 36) {
+              const y = yBase + Math.sin(x * 0.011 + t * (0.65 + i * 0.14) + i * 1.9) * (3.5 + i);
+              if (x === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = `rgba(204, 250, 244, ${0.18 - i * 0.032})`;
+            ctx.lineWidth = 2.2 - i * 0.3;
+            ctx.stroke();
+          }
+        }
+
+        // Volumetric sunbeams slanting from upper-left
+        const rays = isForeground
+          ? [
+              { x: 0.28, w: 0.11, tilt: 0.16, a: 0.055, ph: 1.1 },
+              { x: 0.56, w: 0.14, tilt: 0.18, a: 0.048, ph: 3.4 },
+            ]
+          : [
+              { x: 0.12, w: 0.13, tilt: 0.14, a: 0.095, ph: 0.2 },
+              { x: 0.26, w: 0.17, tilt: 0.16, a: 0.115, ph: 1.4 },
+              { x: 0.42, w: 0.19, tilt: 0.17, a: 0.12, ph: 2.6 },
+              { x: 0.58, w: 0.15, tilt: 0.19, a: 0.09, ph: 4.1 },
+              { x: 0.74, w: 0.13, tilt: 0.20, a: 0.075, ph: 5.2 },
+            ];
+
+        for (const r of rays) {
+          const sway = Math.sin(t * 0.28 + r.ph) * 0.025;
+          const pulse = 0.78 + 0.22 * Math.sin(t * 0.42 + r.ph * 1.7);
+          const xTop = (r.x + sway) * W;
+          const wTop = r.w * W * 0.55;
+          const xBot = (r.x + r.tilt + sway * 1.4) * W;
+          const wBot = r.w * W * 1.45;
+          const rayH = H * 0.92;
+
+          const grad = ctx.createLinearGradient(xTop, 0, xBot, rayH);
+          grad.addColorStop(0, `rgba(176, 244, 236, ${r.a * pulse})`);
+          grad.addColorStop(0.42, `rgba(118, 214, 212, ${r.a * 0.52 * pulse})`);
+          grad.addColorStop(1, 'rgba(60, 168, 178, 0)');
+
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(xTop - wTop * 0.5, -10);
+          ctx.lineTo(xTop + wTop * 0.5, -10);
+          ctx.lineTo(xBot + wBot * 0.5, rayH);
+          ctx.lineTo(xBot - wBot * 0.5, rayH);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawCaustics(t) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        // Shimmering caustic webs across the pale sand
+        for (let i = 0; i < 14; i++) {
+          const u = (i + 0.5) / 14;
+          const cx = (u + Math.sin(t * 0.35 + i * 1.3) * 0.03) * W;
+          const cy = (sandSurfaceY(u) + 0.035 + (i % 3) * 0.045) * H;
+          const rx = W * (0.045 + 0.018 * Math.sin(t * 0.7 + i));
+          const ry = H * (0.009 + 0.004 * Math.cos(t * 0.6 + i * 2));
+          const alpha = 0.08 + 0.055 * Math.sin(t * 0.95 + i * 1.7);
+
+          const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, rx);
+          g.addColorStop(0, `rgba(196, 248, 236, ${alpha})`);
+          g.addColorStop(0.55, `rgba(132, 224, 216, ${alpha * 0.45})`);
+          g.addColorStop(1, 'rgba(132, 224, 216, 0)');
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(1, ry / rx);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, rx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Delicate caustic shimmer ripples along the upper rock mound crown
+        for (let i = 0; i < 9; i++) {
+          const nx = 0.24 + (i / 8) * 0.50;
+          const cy = (moundSurfaceY(nx) + 0.015 + (i % 2) * 0.025) * H;
+          const cx = (nx + Math.sin(t * 0.45 + i * 2.1) * 0.015) * W;
+          const rx = W * 0.038;
+          const ry = H * 0.008;
+          const alpha = 0.08 + 0.06 * Math.sin(t * 1.15 + i * 2.3);
+
+          const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, rx);
+          g.addColorStop(0, `rgba(202, 250, 238, ${alpha})`);
+          g.addColorStop(1, 'rgba(132, 224, 216, 0)');
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(1, ry / rx);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, rx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 11. PROCEDURAL FLORA RENDERERS (PROGRESSIVE GROWTH + CURRENT SWAY)
+      // =========================================================================
+      function floraGrowthFactor(f, points) {
+        // Smooth Houdini/Saint-Moulin progressive growth from sprout (0.28) to mature (1.0)
+        return clamp(0.28 + ((points - f.birthPoint) / 85) * 0.72, 0.28, 1.0);
+      }
+
+      function drawStaghorn(f, t, growth) {
+        const bx = f.nx * W;
+        const by = f.ny * H;
+        const sz = f.scale * Math.min(W, H) * (0.65 + 0.35 * growth);
+        const sway = Math.sin(t * f.swayFreq + f.swayPhase) * 0.035;
+
+        const baseCol = f.palette === 'rose' ? [138, 56, 72] : [136, 58, 38];
+        const midCol = f.palette === 'rose' ? [217, 122, 130] : [208, 114, 76];
+        const tipCol = f.palette === 'rose' ? [246, 216, 214] : [248, 218, 186];
+
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.lineCap = 'round';
+
+        // Soft base shadow grounding coral onto rock
+        ctx.fillStyle = 'rgba(6, 22, 32, 0.36)';
+        ctx.beginPath();
+        ctx.ellipse(0, 2, sz * 0.16, sz * 0.055, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const revealLimit = growth;
+        for (const s of f.segments) {
+          if (s.t0 >= revealLimit) continue;
+          const frac = clamp((revealLimit - s.t0) / Math.max(0.001, s.t1 - s.t0), 0, 1);
+
+          const x0 = s.x0 * sz + sway * s.y0 * s.y0 * sz;
+          const y0 = s.y0 * sz;
+          const rawX1 = lerp(s.x0, s.x1, frac);
+          const rawY1 = lerp(s.y0, s.y1, frac);
+          const x1 = rawX1 * sz + sway * rawY1 * rawY1 * sz;
+          const y1 = rawY1 * sz;
+
+          const tMid = lerp(s.t0, s.t1, frac * 0.5);
+          const col = tMid < 0.55 ? lerpRGB(baseCol, midCol, tMid / 0.55) : lerpRGB(midCol, tipCol, (tMid - 0.55) / 0.45);
+          const width = Math.max(1.5, sz * 0.058 * (1 - tMid * 0.62) * (0.7 + 0.3 * growth));
+
+          // Subtle darker underside stroke for 3D painterly volume
+          ctx.strokeStyle = 'rgba(18, 26, 36, 0.32)';
+          ctx.lineWidth = width + 1.4;
+          ctx.beginPath();
+          ctx.moveTo(x0 + 1.1, y0 + 1.2);
+          ctx.lineTo(x1 + 1.1, y1 + 1.2);
+          ctx.stroke();
+
+          // Main graded coral branch
+          ctx.strokeStyle = col;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+
+          // Calcified pale growing tip highlight
+          if (tMid > 0.72 && frac > 0.7) {
+            ctx.fillStyle = rgbaStr(tipCol, 0.82);
+            ctx.beginPath();
+            ctx.arc(x1, y1, width * 0.44, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawSeaFan(f, t, growth) {
+        const bx = f.nx * W;
+        const by = f.ny * H;
+        const sz = f.scale * Math.min(W, H) * (0.62 + 0.38 * growth);
+        const sway = Math.sin(t * (f.swayFreq * 0.85) + f.swayPhase) * 0.085;
+
+        const baseCol = [74, 52, 92];
+        const midCol = [114, 84, 130];
+        const tipCol = [178, 150, 194];
+
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.lineCap = 'round';
+
+        const revealLimit = growth;
+        for (const s of f.segments) {
+          if (s.t0 >= revealLimit) continue;
+          const frac = clamp((revealLimit - s.t0) / Math.max(0.001, s.t1 - s.t0), 0, 1);
+
+          const x0 = s.x0 * sz + sway * (-s.y0) * (-s.y0) * sz;
+          const y0 = s.y0 * sz;
+          const rawX1 = lerp(s.x0, s.x1, frac);
+          const rawY1 = lerp(s.y0, s.y1, frac);
+          const x1 = rawX1 * sz + sway * (-rawY1) * (-rawY1) * sz;
+          const y1 = rawY1 * sz;
+
+          const tMid = lerp(s.t0, s.t1, frac * 0.5);
+          const col = tMid < 0.5 ? lerpRGB(baseCol, midCol, tMid * 2) : lerpRGB(midCol, tipCol, (tMid - 0.5) * 2);
+          const lw = Math.max(0.85, sz * 0.032 * Math.pow(0.68, s.depth));
+
+          ctx.strokeStyle = col;
+          ctx.lineWidth = lw;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawPlateCoral(f, t, growth) {
+        const bx = f.nx * W;
+        const by = f.ny * H;
+        const sz = f.scale * Math.min(W, H) * (0.55 + 0.45 * growth);
+
+        const palettes = [
+          { under: '#3d2824', body: '#9a5e4b', mid: '#c48364', rim: '#dfcca8' }, // terracotta-ochre
+          { under: '#2d3a36', body: '#6e7c5c', mid: '#9aa87d', rim: '#d9e3c2' }, // sage-olive
+          { under: '#3d3028', body: '#9c7852', mid: '#c4a06c', rim: '#eadcc0' }, // warm ochre
+        ];
+        const pal = palettes[f.palette % palettes.length];
+
+        ctx.save();
+        ctx.translate(bx, by);
+
+        for (const tier of f.tiers) {
+          const tierGrowth = clamp((growth - tier.tOrder * 0.45) / 0.55, 0, 1);
+          if (tierGrowth <= 0.05) continue;
+
+          const ox = tier.ox * sz;
+          const oy = tier.oy * sz;
+          const rx = tier.rx * sz * tierGrowth;
+          const ry = tier.ry * sz * tierGrowth;
+
+          // Build ruffled Kaandorp accretive margin path
+          const buildRuffledPath = (dx, dy, scaleY = 1) => {
+            ctx.beginPath();
+            const steps = 42;
+            for (let i = 0; i <= steps; i++) {
+              const a = (i / steps) * Math.PI * 2;
+              let radMod = 1;
+              for (const lb of tier.lobes) {
+                radMod += Math.sin(a * lb.freq + lb.phase) * lb.amp;
+              }
+              const px = ox + dx + Math.cos(a) * rx * radMod;
+              const py = oy + dy + Math.sin(a) * ry * scaleY * radMod;
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+          };
+
+          // Underside ambient occlusion shadow
+          buildRuffledPath(0, ry * 0.48, 1.05);
+          ctx.fillStyle = 'rgba(7, 22, 32, 0.48)';
+          ctx.fill();
+
+          // Thickened underside rim
+          buildRuffledPath(0, ry * 0.22, 1.0);
+          ctx.fillStyle = pal.under;
+          ctx.fill();
+
+          // Top plate surface with radial sunlight gradient
+          buildRuffledPath(0, 0, 1.0);
+          const g = ctx.createRadialGradient(ox - rx * 0.12, oy - ry * 0.18, rx * 0.05, ox, oy, rx * 1.05);
+          g.addColorStop(0, pal.body);
+          g.addColorStop(0.68, pal.mid);
+          g.addColorStop(0.92, pal.rim);
+          g.addColorStop(1, pal.rim);
+          ctx.fillStyle = g;
+          ctx.fill();
+
+          // Subtle radial ridges & concentric growth rings
+          ctx.save();
+          ctx.clip();
+          ctx.strokeStyle = 'rgba(255, 246, 226, 0.14)';
+          ctx.lineWidth = 1;
+          for (let r = 0; r < 14; r++) {
+            const a = (r / 14) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(ox, oy);
+            ctx.lineTo(ox + Math.cos(a) * rx * 1.05, oy + Math.sin(a) * ry * 1.05);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          // Luminous exposed growing margin highlight
+          buildRuffledPath(0, 0, 1.0);
+          ctx.strokeStyle = pal.rim;
+          ctx.lineWidth = Math.max(1.1, sz * 0.028);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawKelp(f, t, growth) {
+        const bx = f.nx * W;
+        const by = f.ny * H;
+        const totalH = f.scale * H * (0.45 + 0.55 * growth);
+
+        ctx.save();
+        ctx.translate(bx, by);
+
+        // Compute undulating stipe (stem) spine
+        const segs = 16;
+        const spine = [];
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs;
+          const wave =
+            Math.sin(t * 0.85 + f.swayPhase + u * 2.8) * (W * 0.018) * u * u +
+            Math.sin(t * 0.42 + f.swayPhase * 1.7 + u * 1.4) * (W * 0.012) * u;
+          spine.push({ x: wave, y: -u * totalH });
+        }
+
+        // Draw broad undulating translucent kelp fronds along stipe
+        const leafBase = f.tint > 0.5 ? [34, 108, 92] : [26, 92, 82];
+        const leafTip = f.tint > 0.5 ? [96, 174, 146] : [78, 154, 132];
+
+        for (const bl of f.blades) {
+          if (bl.u > growth * 1.02) continue;
+          const idxF = bl.u * segs;
+          const idx0 = Math.min(segs - 1, Math.floor(idxF));
+          const frac = idxF - idx0;
+          const px = lerp(spine[idx0].x, spine[idx0 + 1].x, frac);
+          const py = lerp(spine[idx0].y, spine[idx0 + 1].y, frac);
+
+          const bladeLen = bl.len * totalH * (0.65 + 0.35 * growth);
+          const bladeWid = bl.wid * totalH;
+          const flutter = Math.sin(t * 1.35 + bl.phase + bl.u * 4) * 0.24;
+          const baseA = (bl.side > 0 ? -0.35 : Math.PI + 0.35) + flutter;
+
+          const tipX = px + Math.cos(baseA) * bladeLen;
+          const tipY = py + Math.sin(baseA) * bladeLen - bladeLen * 0.22;
+          const ctrlX = (px + tipX) * 0.5 + Math.cos(baseA + bl.side * 0.5) * bladeWid * 1.6;
+          const ctrlY = (py + tipY) * 0.5 - bladeWid * 0.9;
+
+          const lg = ctx.createLinearGradient(px, py, tipX, tipY);
+          lg.addColorStop(0, rgbaStr(leafBase, 0.82));
+          lg.addColorStop(1, rgbaStr(leafTip, 0.55));
+          ctx.fillStyle = lg;
+
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
+          ctx.quadraticCurveTo(
+            (px + tipX) * 0.5 - bl.side * bladeWid * 0.5,
+            (py + tipY) * 0.5 + bladeWid * 0.8,
+            px,
+            py
+          );
+          ctx.fill();
+
+          // Tiny gas bladder (pneumatocyst) at blade base
+          ctx.fillStyle = 'rgba(124, 186, 152, 0.7)';
+          ctx.beginPath();
+          ctx.arc(px + bl.side * 2.2, py, Math.max(1.5, totalH * 0.011), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Main flexible stipe
+        ctx.beginPath();
+        ctx.moveTo(spine[0].x, spine[0].y);
+        for (let i = 1; i <= segs; i++) {
+          ctx.lineTo(spine[i].x, spine[i].y);
+        }
+        ctx.strokeStyle = '#1b554a';
+        ctx.lineWidth = Math.max(1.8, totalH * 0.016);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawSeaGrass(f, t, growth) {
+        const bx = f.nx * W;
+        const by = f.ny * H;
+        const sz = f.scale * H * (0.45 + 0.55 * growth);
+
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.lineCap = 'round';
+
+        for (const bl of f.blades) {
+          const x0 = bl.ox * sz * 0.55;
+          const h = bl.len * sz;
+          const sway = Math.sin(t * 1.1 + bl.phase + f.swayPhase) * sz * 0.16;
+          const tipX = x0 + bl.lean * sz + sway;
+          const tipY = -h;
+          const cx = x0 + (tipX - x0) * 0.45 + sway * 0.3;
+          const cy = -h * 0.55;
+
+          const g = ctx.createLinearGradient(x0, 0, tipX, tipY);
+          g.addColorStop(0, '#16453e');
+          g.addColorStop(0.55, bl.shade > 0.5 ? '#2b7362' : '#246658');
+          g.addColorStop(1, '#68b095');
+
+          ctx.strokeStyle = g;
+          ctx.lineWidth = Math.max(1.6, sz * 0.042);
+          ctx.beginPath();
+          ctx.moveTo(x0, 0);
+          ctx.quadraticCurveTo(cx, cy, tipX, tipY);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawLsysPlant(f, t, growth) {
+        const bx = f.nx * W;
+        const by = f.ny * H;
+        const sz = f.scale * Math.min(W, H) * (0.55 + 0.45 * growth);
+        const sway = Math.sin(t * f.swayFreq + f.swayPhase) * 0.095;
+
+        const baseCol = [22, 74, 66];
+        const tipCol = f.variant === 'algae' ? [116, 186, 152] : [86, 158, 134];
+
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.lineCap = 'round';
+
+        const revealLimit = growth;
+        for (const s of f.segments) {
+          if (s.t0 >= revealLimit) continue;
+          const frac = clamp((revealLimit - s.t0) / Math.max(0.001, s.t1 - s.t0), 0, 1);
+          const x0 = s.x0 * sz + sway * s.y0 * s.y0 * sz;
+          const y0 = s.y0 * sz;
+          const rx1 = lerp(s.x0, s.x1, frac);
+          const ry1 = lerp(s.y0, s.y1, frac);
+          const x1 = rx1 * sz + sway * ry1 * ry1 * sz;
+          const y1 = ry1 * sz;
+
+          const tMid = lerp(s.t0, s.t1, frac * 0.5);
+          ctx.strokeStyle = lerpRGB(baseCol, tipCol, tMid);
+          ctx.lineWidth = Math.max(1.1, sz * 0.036 * (1 - tMid * 0.55));
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawAnemone(f, t, growth) {
+        const bx = f.nx * W;
+        const by = f.ny * H;
+        const sz = f.scale * Math.min(W, H) * (0.58 + 0.42 * growth);
+        const pulse = 1 + 0.035 * Math.sin(t * 1.15 + f.swayPhase);
+
+        const palettes = [
+          { base: '#9e544c', mid: '#d88b76', tip: '#fae2c8' }, // warm peach-coral
+          { base: '#8c4e64', mid: '#c97e92', tip: '#f6d8e0' }, // dusty rose-cream
+          { base: '#7e6050', mid: '#c49678', tip: '#f5e6cc' }, // warm apricot-sand
+        ];
+        const pal = palettes[f.palette % palettes.length];
+
+        ctx.save();
+        ctx.translate(bx, by);
+
+        // Soft pulsing fleshy pedal disc
+        ctx.fillStyle = 'rgba(8, 24, 34, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(0, sz * 0.14, sz * 0.78, sz * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const baseGrad = ctx.createRadialGradient(0, 0, sz * 0.1, 0, sz * 0.05, sz * 0.75);
+        baseGrad.addColorStop(0, pal.mid);
+        baseGrad.addColorStop(1, pal.base);
+        ctx.fillStyle = baseGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, sz * 0.04, sz * 0.68 * pulse, sz * 0.28, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Smoothly undulating tentacles with luminous tips
+        ctx.lineCap = 'round';
+        for (const tn of f.tentacles) {
+          const x0 = tn.ox * sz * 0.48 * pulse;
+          const y0 = tn.oy * sz * 0.22;
+          const len = tn.len * sz * pulse;
+          const wave1 = Math.sin(t * 1.45 + tn.phase + f.swayPhase) * 0.28;
+          const wave2 = Math.cos(t * 1.1 + tn.phase * 1.3) * 0.22;
+
+          const mx = x0 + Math.cos(tn.angle + wave1 * 0.6) * len * 0.55;
+          const my = y0 + Math.sin(tn.angle + wave1 * 0.6) * len * 0.55;
+          const tx = x0 + Math.cos(tn.angle + wave1 + wave2) * len;
+          const ty = y0 + Math.sin(tn.angle + wave1 + wave2) * len;
+
+          const tg = ctx.createLinearGradient(x0, y0, tx, ty);
+          tg.addColorStop(0, pal.base);
+          tg.addColorStop(0.68, pal.mid);
+          tg.addColorStop(1, pal.tip);
+
+          ctx.strokeStyle = tg;
+          ctx.lineWidth = Math.max(1.8, sz * 0.082);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.quadraticCurveTo(mx, my, tx, ty);
+          ctx.stroke();
+
+          // Soft glowing bulb tip
+          ctx.fillStyle = pal.tip;
+          ctx.beginPath();
+          ctx.arc(tx, ty, Math.max(1.3, sz * 0.052), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawFloraItem(f, t, points) {
+        const growth = floraGrowthFactor(f, points);
+        switch (f.type) {
+          case 'staghorn': drawStaghorn(f, t, growth); break;
+          case 'seafan': drawSeaFan(f, t, growth); break;
+          case 'plate': drawPlateCoral(f, t, growth); break;
+          case 'kelp': drawKelp(f, t, growth); break;
+          case 'seagrass': drawSeaGrass(f, t, growth); break;
+          case 'lsysPlant': drawLsysPlant(f, t, growth); break;
+          case 'anemone': drawAnemone(f, t, growth); break;
+        }
+      }
+
+      // =========================================================================
+      // 12. ARTICULATED FAUNA RENDERERS (PEACEFUL, COHESIVE PAINTERLY STYLE)
+      // =========================================================================
+
+      // Track live positions of large gliders (turtle & ray) so garden eels can shyly duck!
+      const largeGliders = [];
+
+      function drawSchoolFish(a, t) {
+        // Gentle looping figure-8 school trajectory
+        const u = t * a.speed + a.schoolId * 2.4;
+        const centerNx = a.schoolId === 0
+          ? 0.34 + 0.19 * Math.sin(u)
+          : 0.63 + 0.20 * Math.cos(u * 0.9);
+        const centerNy = a.schoolId === 0
+          ? 0.33 + 0.075 * Math.sin(u * 2)
+          : 0.40 + 0.07 * Math.sin(u * 1.8);
+
+        const nx = centerNx + a.offsetX + Math.sin(t * 0.9 + a.phase) * 0.014;
+        const ny = centerNy + a.offsetY + Math.cos(t * 1.1 + a.phase) * 0.01;
+
+        // Instantaneous velocity for smooth facing direction
+        const vx = a.schoolId === 0
+          ? 0.19 * a.speed * Math.cos(u)
+          : -0.20 * a.speed * 0.9 * Math.sin(u * 0.9);
+        const vy = a.schoolId === 0
+          ? 0.075 * a.speed * 2 * Math.cos(u * 2)
+          : 0.07 * a.speed * 1.8 * Math.cos(u * 1.8);
+
+        const facing = vx >= 0 ? 1 : -1;
+        const tilt = clamp((vy / (Math.abs(vx) + 0.06)) * 0.32, -0.35, 0.35);
+
+        const x = nx * W;
+        const y = ny * H;
+        const sz = a.size * Math.min(W, H);
+        const wag = Math.sin(t * 8.5 + a.phase) * 0.24;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(facing, 1);
+        ctx.rotate(tilt);
+
+        const isAnthias = a.species === 'anthias';
+        const bodyGrad = ctx.createLinearGradient(0, -sz * 0.45, 0, sz * 0.45);
+        if (isAnthias) {
+          bodyGrad.addColorStop(0, '#e88b5a');
+          bodyGrad.addColorStop(0.55, '#f0b27a');
+          bodyGrad.addColorStop(1, '#d2a294');
+        } else {
+          bodyGrad.addColorStop(0, '#5fb5b2');
+          bodyGrad.addColorStop(0.5, '#96d9ce');
+          bodyGrad.addColorStop(1, '#bfe6de');
+        }
+
+        // Forked tail with swish
+        ctx.fillStyle = isAnthias ? 'rgba(232, 130, 88, 0.78)' : 'rgba(130, 214, 206, 0.72)';
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.65, 0);
+        ctx.lineTo(-sz * 1.25, -sz * 0.42 + wag * sz);
+        ctx.lineTo(-sz * 0.98, wag * sz * 0.5);
+        ctx.lineTo(-sz * 1.25, sz * 0.42 + wag * sz);
+        ctx.closePath();
+        ctx.fill();
+
+        // Dorsal fin
+        ctx.fillStyle = isAnthias ? 'rgba(238, 152, 102, 0.65)' : 'rgba(110, 196, 192, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.45, -sz * 0.32);
+        ctx.quadraticCurveTo(0, -sz * 0.72, sz * 0.38, -sz * 0.28);
+        ctx.closePath();
+        ctx.fill();
+
+        // Fusiform body
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sz * 0.78, sz * 0.38, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eye
+        ctx.fillStyle = '#0c232d';
+        ctx.beginPath();
+        ctx.arc(sz * 0.44, -sz * 0.06, Math.max(1.1, sz * 0.1), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(230, 250, 248, 0.85)';
+        ctx.beginPath();
+        ctx.arc(sz * 0.47, -sz * 0.09, Math.max(0.5, sz * 0.04), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawClownfish(a, t) {
+        const u = t * 0.62 + a.phase;
+        const nx = a.homeNx + Math.sin(u) * a.orbitRx;
+        const ny = a.homeNy + Math.sin(u * 2) * a.orbitRy * 0.7 + Math.cos(u * 1.3) * 0.008;
+        const vx = Math.cos(u) * a.orbitRx;
+        const facing = vx >= 0 ? 1 : -1;
+
+        const x = nx * W;
+        const y = ny * H;
+        const sz = a.size * Math.min(W, H);
+        const wag = Math.sin(t * 7.2 + a.phase) * 0.22;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(facing, 1);
+        ctx.rotate(Math.sin(t * 1.8 + a.phase) * 0.1);
+
+        // Rounded tail fin
+        ctx.fillStyle = '#d96d38';
+        ctx.beginPath();
+        ctx.ellipse(-sz * 0.82, wag * sz * 0.6, sz * 0.36, sz * 0.32, wag * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Soft dorsal & pelvic fins
+        ctx.fillStyle = 'rgba(222, 114, 56, 0.9)';
+        ctx.beginPath();
+        ctx.ellipse(-sz * 0.08, -sz * 0.38, sz * 0.42, sz * 0.22, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Main body
+        const g = ctx.createLinearGradient(0, -sz * 0.45, 0, sz * 0.45);
+        g.addColorStop(0, '#df743c');
+        g.addColorStop(0.55, '#e8884c');
+        g.addColorStop(1, '#b85c34');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sz * 0.72, sz * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Clipped organic cream-white bands with soft dark borders
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sz * 0.72, sz * 0.42, 0, 0, Math.PI * 2);
+        ctx.clip();
+
+        const bands = [sz * 0.30, -sz * 0.14, -sz * 0.56];
+        for (const bx of bands) {
+          ctx.fillStyle = 'rgba(26, 36, 42, 0.55)';
+          ctx.fillRect(bx - sz * 0.12, -sz * 0.5, sz * 0.24, sz);
+          ctx.fillStyle = '#e7ece8';
+          ctx.fillRect(bx - sz * 0.085, -sz * 0.5, sz * 0.17, sz);
+        }
+        ctx.restore();
+
+        // Eye
+        ctx.fillStyle = '#11222b';
+        ctx.beginPath();
+        ctx.arc(sz * 0.48, -sz * 0.06, Math.max(1.3, sz * 0.095), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawSeaTurtle(a, t) {
+        // Grand, unhurried glide across the upper-mid reef
+        const cycle = (t * 0.042 + 0.18) % 1;
+        const dir = Math.floor((t * 0.042 + 0.18)) % 2 === 0 ? 1 : -1;
+        const nx = dir === 1 ? lerp(-0.12, 1.12, cycle) : lerp(1.12, -0.12, cycle);
+        const ny = 0.23 + 0.055 * Math.sin(cycle * Math.PI * 2.2 + 0.4);
+        const slope = 0.055 * Math.PI * 2.2 * Math.cos(cycle * Math.PI * 2.2 + 0.4) * (dir === 1 ? 1 : -1);
+
+        largeGliders.push({ nx, ny });
+
+        const x = nx * W;
+        const y = ny * H;
+        const sz = a.size * Math.min(W, H);
+        const stroke = Math.sin(t * 1.45);
+        const backStroke = Math.sin(t * 1.45 - 1.0);
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(dir, 1);
+        ctx.rotate(clamp(slope * 0.22, -0.22, 0.22));
+
+        // Far-side front flipper (behind body)
+        ctx.save();
+        ctx.translate(sz * 0.28, sz * 0.14);
+        ctx.rotate(-0.45 + stroke * 0.52);
+        ctx.fillStyle = '#486c5c';
+        ctx.beginPath();
+        ctx.ellipse(sz * 0.14, sz * 0.34, sz * 0.16, sz * 0.44, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Hind flipper
+        ctx.save();
+        ctx.translate(-sz * 0.68, sz * 0.16);
+        ctx.rotate(0.25 + backStroke * 0.18);
+        ctx.fillStyle = '#4f7664';
+        ctx.beginPath();
+        ctx.ellipse(-sz * 0.12, sz * 0.12, sz * 0.26, sz * 0.11, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Head & neck
+        ctx.fillStyle = '#6c8e72';
+        ctx.beginPath();
+        ctx.ellipse(sz * 0.86, sz * 0.04, sz * 0.28, sz * 0.16, -0.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#14262c';
+        ctx.beginPath();
+        ctx.arc(sz * 0.98, 0, Math.max(1.8, sz * 0.042), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pale plastron (belly)
+        ctx.fillStyle = '#b4c2a8';
+        ctx.beginPath();
+        ctx.ellipse(0, sz * 0.16, sz * 0.64, sz * 0.22, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sculpted domed carapace (shell)
+        const shellGrad = ctx.createLinearGradient(0, -sz * 0.42, 0, sz * 0.24);
+        shellGrad.addColorStop(0, '#8d9d70');
+        shellGrad.addColorStop(0.42, '#697c58');
+        shellGrad.addColorStop(0.85, '#3f5948');
+        shellGrad.addColorStop(1, '#28423c');
+        ctx.fillStyle = shellGrad;
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.72, sz * 0.12);
+        ctx.bezierCurveTo(-sz * 0.62, -sz * 0.42, sz * 0.45, -sz * 0.45, sz * 0.72, sz * 0.08);
+        ctx.quadraticCurveTo(0, sz * 0.26, -sz * 0.72, sz * 0.12);
+        ctx.closePath();
+        ctx.fill();
+
+        // Painterly shell scutes & sunlit dappled sheen
+        ctx.save();
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(30, 48, 38, 0.48)';
+        ctx.lineWidth = Math.max(1.2, sz * 0.032);
+        const scutes = [
+          [-0.36, -0.12, 0.22, 0.14],
+          [0.02, -0.16, 0.25, 0.15],
+          [0.38, -0.08, 0.20, 0.13],
+          [-0.18, 0.06, 0.24, 0.12],
+          [0.22, 0.07, 0.22, 0.12],
+        ];
+        for (const sc of scutes) {
+          ctx.fillStyle = 'rgba(176, 168, 114, 0.24)';
+          ctx.beginPath();
+          ctx.ellipse(sc[0] * sz, sc[1] * sz, sc[2] * sz, sc[3] * sz, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        // Soft sunbeam highlight on top of shell
+        ctx.fillStyle = 'rgba(218, 246, 224, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(sz * 0.06, -sz * 0.22, sz * 0.42, sz * 0.11, -0.05, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Near-side articulated front flipper
+        ctx.save();
+        ctx.translate(sz * 0.22, sz * 0.14);
+        ctx.rotate(0.28 - stroke * 0.68);
+        const flipGrad = ctx.createLinearGradient(0, 0, 0, sz * 0.68);
+        flipGrad.addColorStop(0, '#6a8e72');
+        flipGrad.addColorStop(1, '#3b6258');
+        ctx.fillStyle = flipGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(sz * 0.26, sz * 0.12, sz * 0.16, sz * 0.62, -sz * 0.16, sz * 0.72);
+        ctx.bezierCurveTo(-sz * 0.28, sz * 0.48, -sz * 0.16, sz * 0.16, 0, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        ctx.restore();
+      }
+
+      function drawSpottedRay(a, t) {
+        const cycle = (t * 0.036 + 0.65) % 1;
+        const dir = Math.floor(t * 0.036 + 0.65) % 2 === 0 ? 1 : -1;
+        const nx = dir === 1 ? lerp(-0.15, 1.15, cycle) : lerp(1.15, -0.15, cycle);
+        const ny = 0.46 + 0.05 * Math.sin(cycle * Math.PI * 2 + 1.2);
+
+        largeGliders.push({ nx, ny });
+
+        const x = nx * W;
+        const y = ny * H;
+        const sz = a.size * Math.min(W, H);
+        const wingWave = Math.sin(t * 1.75);
+        const wingLag = Math.sin(t * 1.75 - 0.85);
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(dir, 1);
+        ctx.rotate(Math.sin(t * 0.45) * 0.05);
+
+        // Long graceful trailing whip tail
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.65, 0);
+        ctx.quadraticCurveTo(
+          -sz * 1.35,
+          wingLag * sz * 0.14,
+          -sz * 2.1,
+          -wingWave * sz * 0.12
+        );
+        ctx.strokeStyle = 'rgba(42, 74, 92, 0.78)';
+        ctx.lineWidth = Math.max(1.4, sz * 0.032);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // Far upper wing (gliding in perspective)
+        ctx.fillStyle = '#254a62';
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.45, -sz * 0.04);
+        ctx.quadraticCurveTo(sz * 0.02, -sz * (0.48 + wingWave * 0.24), -sz * 0.48, -sz * (0.24 + wingLag * 0.18));
+        ctx.lineTo(-sz * 0.58, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Pale sunlit ventral belly edge
+        ctx.fillStyle = '#b4d6d8';
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.84, sz * 0.02);
+        ctx.quadraticCurveTo(sz * 0.25, sz * 0.22, -sz * 0.55, sz * 0.06);
+        ctx.quadraticCurveTo(sz * 0.15, sz * 0.06, sz * 0.84, sz * 0.02);
+        ctx.closePath();
+        ctx.fill();
+
+        // Near sweeping pectoral wing with fluid sinusoidal wave
+        const wingGrad = ctx.createLinearGradient(0, -sz * 0.2, 0, sz * 0.45);
+        wingGrad.addColorStop(0, '#2d5872');
+        wingGrad.addColorStop(0.6, '#3a6b84');
+        wingGrad.addColorStop(1, '#79a8b4');
+        ctx.fillStyle = wingGrad;
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.82, 0);
+        ctx.bezierCurveTo(
+          sz * 0.35,
+          -sz * 0.18,
+          -sz * 0.08,
+          sz * (0.42 + wingWave * 0.28),
+          -sz * 0.36,
+          sz * (0.48 + wingLag * 0.26)
+        );
+        ctx.quadraticCurveTo(-sz * 0.52, sz * 0.16, -sz * 0.68, 0);
+        ctx.quadraticCurveTo(sz * 0.12, -sz * 0.18, sz * 0.82, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Soft cream eagle-ray spots along dorsal surface
+        ctx.fillStyle = 'rgba(206, 232, 230, 0.42)';
+        const spots = [
+          [0.24, -0.02], [0.05, 0.04], [-0.14, 0.08],
+          [-0.28, 0.02], [0.12, -0.07], [-0.08, -0.04],
+          [-0.18, 0.18], [-0.02, 0.15],
+        ];
+        for (const sp of spots) {
+          ctx.beginPath();
+          ctx.ellipse(sp[0] * sz, (sp[1] + wingWave * 0.04) * sz, sz * 0.036, sz * 0.024, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Eye
+        ctx.fillStyle = '#0d222e';
+        ctx.beginPath();
+        ctx.arc(sz * 0.58, -sz * 0.02, Math.max(1.3, sz * 0.026), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawSeahorse(a, t) {
+        const bob = Math.sin(t * 1.4 + a.phase) * 0.008;
+        const sway = Math.sin(t * 0.75 + a.phase) * 0.006;
+        const x = (a.homeNx + sway) * W;
+        const y = (a.homeNy + bob) * H;
+        const sz = a.size * Math.min(W, H);
+
+        const bodyCol = a.hue === 'gold' ? '#cfa45a' : a.hue === 'coral' ? '#c97868' : '#b88c52';
+        const bellyCol = a.hue === 'gold' ? '#ebd298' : a.hue === 'coral' ? '#e8b4a4' : '#dfc088';
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(a.facing, 1);
+        ctx.rotate(Math.sin(t * 0.9 + a.phase) * 0.08);
+
+        // Rapidly fluttering translucent dorsal fin
+        const finFlut = Math.sin(t * 16 + a.phase) * sz * 0.08;
+        ctx.fillStyle = 'rgba(220, 236, 218, 0.52)';
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.14, -sz * 0.08);
+        ctx.quadraticCurveTo(-sz * 0.44 + finFlut, 0, -sz * 0.14, sz * 0.22);
+        ctx.closePath();
+        ctx.fill();
+
+        // Curled prehensile tail + S-curved body
+        ctx.strokeStyle = bodyCol;
+        ctx.lineWidth = Math.max(2.2, sz * 0.24);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, -sz * 0.52);
+        ctx.bezierCurveTo(sz * 0.24, -sz * 0.12, -sz * 0.22, sz * 0.26, -sz * 0.04, sz * 0.68);
+        ctx.bezierCurveTo(sz * 0.12, sz * 0.96, sz * 0.38, sz * 0.86, sz * 0.22, sz * 0.66);
+        ctx.stroke();
+
+        // Rounded belly highlight
+        ctx.fillStyle = bellyCol;
+        ctx.beginPath();
+        ctx.ellipse(sz * 0.06, sz * 0.04, sz * 0.19, sz * 0.28, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crowned head & tubular snout
+        ctx.fillStyle = bodyCol;
+        ctx.beginPath();
+        ctx.ellipse(sz * 0.04, -sz * 0.54, sz * 0.21, sz * 0.17, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = bodyCol;
+        ctx.lineWidth = Math.max(1.8, sz * 0.11);
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.18, -sz * 0.52);
+        ctx.lineTo(sz * 0.48, -sz * 0.44);
+        ctx.stroke();
+
+        // Tiny eye
+        ctx.fillStyle = '#122229';
+        ctx.beginPath();
+        ctx.arc(sz * 0.12, -sz * 0.56, Math.max(1.1, sz * 0.055), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawJellyfish(a, t) {
+        const driftX = Math.sin(t * 0.18 + a.phase) * 0.045;
+        const pulsePhase = t * 1.35 + a.phase;
+        const contract = Math.sin(pulsePhase);
+        const driftY = Math.cos(t * 0.22 + a.phase) * 0.04 - contract * 0.008;
+
+        const x = (a.baseNx + driftX) * W;
+        const y = (a.baseNy + driftY) * H;
+        const sz = a.size * Math.min(W, H);
+
+        const bellW = sz * (0.94 - contract * 0.14);
+        const bellH = sz * (0.64 + contract * 0.11);
+
+        const cols =
+          a.tint === 'lavender'
+            ? { inner: 'rgba(218, 194, 242, 0.52)', edge: 'rgba(154, 134, 212, 0.28)', tent: 'rgba(206, 186, 236, 0.36)' }
+            : a.tint === 'rose'
+            ? { inner: 'rgba(244, 194, 206, 0.50)', edge: 'rgba(208, 132, 156, 0.26)', tent: 'rgba(238, 182, 198, 0.34)' }
+            : { inner: 'rgba(182, 244, 242, 0.48)', edge: 'rgba(110, 206, 212, 0.24)', tent: 'rgba(174, 236, 234, 0.32)' };
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.sin(t * 0.35 + a.phase) * 0.14);
+
+        // Trailing gossamer tentacles
+        ctx.strokeStyle = cols.tent;
+        ctx.lineWidth = Math.max(1, sz * 0.036);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 6; i++) {
+          const ox = ((i / 5) - 0.5) * bellW * 1.15;
+          const len = sz * (1.35 + (i % 3) * 0.45);
+          ctx.beginPath();
+          ctx.moveTo(ox, bellH * 0.18);
+          ctx.bezierCurveTo(
+            ox + Math.sin(t * 1.6 + i + a.phase) * sz * 0.26,
+            bellH * 0.18 + len * 0.35,
+            ox + Math.cos(t * 1.4 + i * 1.5 + a.phase) * sz * 0.32,
+            bellH * 0.18 + len * 0.7,
+            ox + Math.sin(t * 1.2 + i * 2) * sz * 0.22,
+            bellH * 0.18 + len
+          );
+          ctx.stroke();
+        }
+
+        // Translucent glowing bell dome
+        const g = ctx.createRadialGradient(0, -bellH * 0.22, sz * 0.08, 0, 0, bellW);
+        g.addColorStop(0, cols.inner);
+        g.addColorStop(0.7, cols.edge);
+        g.addColorStop(1, 'rgba(255, 255, 255, 0.08)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(-bellW * 0.78, bellH * 0.22);
+        ctx.bezierCurveTo(-bellW * 0.85, -bellH * 0.88, bellW * 0.85, -bellH * 0.88, bellW * 0.78, bellH * 0.22);
+        ctx.quadraticCurveTo(0, bellH * 0.42, -bellW * 0.78, bellH * 0.22);
+        ctx.closePath();
+        ctx.fill();
+
+        // Delicate rim highlight
+        ctx.strokeStyle = cols.inner;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawCrab(a, t) {
+        // Gentle scuttle-and-pause cadence across the pale sand
+        const slowT = t * 0.38 + a.phase;
+        const smoothScuttle = Math.sin(slowT) + 0.22 * Math.sin(slowT * 3);
+        const vel = Math.cos(slowT) + 0.66 * Math.cos(slowT * 3);
+        const isMoving = Math.abs(vel) > 0.25;
+
+        const nx = a.homeNx + smoothScuttle * a.rangeX;
+        const ny = a.homeNy + Math.sin(nx * 18) * 0.004;
+        const x = nx * W;
+        const y = ny * H;
+        const sz = a.size * Math.min(W, H);
+
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Soft shadow on sand
+        ctx.fillStyle = 'rgba(8, 28, 38, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(0, sz * 0.22, sz * 0.78, sz * 0.22, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Articulated walking legs (3 pairs)
+        ctx.strokeStyle = '#9a4f3a';
+        ctx.lineWidth = Math.max(1.4, sz * 0.09);
+        ctx.lineCap = 'round';
+        for (const side of [-1, 1]) {
+          for (let l = 0; l < 3; l++) {
+            const step = isMoving ? Math.sin(t * 9.5 + l * 1.9 + (side > 0 ? 0 : Math.PI)) * sz * 0.1 : 0;
+            const x1 = side * sz * (0.45 + l * 0.1);
+            const y1 = sz * (0.02 + l * 0.05);
+            const kx = side * sz * (0.78 + l * 0.08);
+            const ky = -sz * 0.06 + step;
+            const fx = side * sz * (0.96 + l * 0.06);
+            const fy = sz * 0.26 + step * 0.4;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(kx, ky);
+            ctx.lineTo(fx, fy);
+            ctx.stroke();
+          }
+        }
+
+        // Raised claws (chelipeds)
+        const clawBob = Math.sin(t * 2.1 + a.phase) * 0.08;
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(side * sz * 0.46, -sz * 0.14);
+          ctx.rotate(side * (-0.3 + clawBob));
+          ctx.fillStyle = '#c46444';
+          ctx.beginPath();
+          ctx.ellipse(side * sz * 0.18, -sz * 0.12, sz * 0.22, sz * 0.14, side * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Mottled rust-ochre carapace
+        const cg = ctx.createRadialGradient(-sz * 0.1, -sz * 0.12, sz * 0.06, 0, 0, sz * 0.62);
+        cg.addColorStop(0, '#d87d56');
+        cg.addColorStop(0.65, '#ad543c');
+        cg.addColorStop(1, '#753428');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sz * 0.56, sz * 0.34, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eye stalks
+        ctx.fillStyle = '#18242a';
+        ctx.beginPath();
+        ctx.arc(-sz * 0.18, -sz * 0.32, Math.max(1.2, sz * 0.065), 0, Math.PI * 2);
+        ctx.arc(sz * 0.18, -sz * 0.32, Math.max(1.2, sz * 0.065), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawCleanerShrimp(a, t) {
+        const pick = Math.sin(t * 1.4 + a.phase) * 0.012;
+        const x = (a.homeNx + pick) * W;
+        const y = (a.homeNy + Math.abs(Math.sin(t * 2.8 + a.phase)) * 0.002) * H;
+        const sz = a.size * Math.min(W, H);
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(a.facing, 1);
+
+        // Long sweeping white antennae
+        const antWave = Math.sin(t * 2.6 + a.phase);
+        ctx.strokeStyle = 'rgba(236, 246, 244, 0.72)';
+        ctx.lineWidth = 1.0;
+        for (let i = 0; i < 2; i++) {
+          ctx.beginPath();
+          ctx.moveTo(sz * 0.45, -sz * 0.08);
+          ctx.quadraticCurveTo(
+            sz * (1.2 + i * 0.35),
+            -sz * (0.75 - i * 0.35 + antWave * 0.25),
+            sz * (1.9 + i * 0.25),
+            -sz * (0.45 - i * 0.5 + antWave * 0.35)
+          );
+          ctx.stroke();
+        }
+
+        // Translucent scarlet-and-cream striped curved body
+        ctx.strokeStyle = '#d45a4a';
+        ctx.lineWidth = Math.max(2.2, sz * 0.26);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.58, sz * 0.12);
+        ctx.quadraticCurveTo(0, -sz * 0.24, sz * 0.48, -sz * 0.04);
+        ctx.stroke();
+
+        // Crisp pale cream dorsal stripe
+        ctx.strokeStyle = '#f2e8dc';
+        ctx.lineWidth = Math.max(1.1, sz * 0.11);
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.48, sz * 0.04);
+        ctx.quadraticCurveTo(0, -sz * 0.28, sz * 0.42, -sz * 0.10);
+        ctx.stroke();
+
+        // Tiny stepping legs
+        ctx.strokeStyle = 'rgba(232, 224, 214, 0.75)';
+        ctx.lineWidth = 0.9;
+        for (let l = 0; l < 4; l++) {
+          const lx = -sz * 0.15 + l * sz * 0.16;
+          const step = Math.sin(t * 7 + l * 1.4) * sz * 0.06;
+          ctx.beginPath();
+          ctx.moveTo(lx, 0);
+          ctx.lineTo(lx + step, sz * 0.28);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      // --- SURPRISE A: Shy Garden Eels ---
+      function drawGardenEel(a, t) {
+        // Check if sea turtle or ray glides overhead -> shyly duck partway into sand burrow
+        let threatened = false;
+        for (const g of largeGliders) {
+          const dx = Math.abs(g.nx - a.nx);
+          if (dx < 0.16 && g.ny < a.ny) {
+            threatened = true;
+            break;
+          }
+        }
+        const targetDuck = threatened ? 0.62 : 0.0;
+        a.duck = lerp(a.duck, targetDuck, 0.045);
+
+        const x = a.nx * W;
+        const y = a.ny * H;
+        const h = a.height * H * (1 - a.duck);
+        const sway = Math.sin(t * 1.15 + a.phase) * W * 0.012;
+
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Sand burrow dimple
+        ctx.fillStyle = 'rgba(18, 42, 52, 0.45)';
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 5, 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Slender curved eel body
+        const headX = -W * 0.012 + sway;
+        const headY = -h;
+        ctx.strokeStyle = '#c8c4b0';
+        ctx.lineWidth = Math.max(2.6, Math.min(W, H) * 0.0062);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(sway * 0.3, -h * 0.4, headX + W * 0.008, -h * 0.85, headX, headY);
+        ctx.stroke();
+
+        // Subtle dark spots along eel body
+        ctx.strokeStyle = 'rgba(44, 62, 68, 0.45)';
+        ctx.setLineDash([2, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Tiny curious head & eye looking into the current
+        ctx.fillStyle = '#d6d2be';
+        ctx.beginPath();
+        ctx.ellipse(headX - 2.5, headY, 4.2, 2.6, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#12242c';
+        ctx.beginPath();
+        ctx.arc(headX - 4.2, headY - 0.5, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // --- SURPRISE B: Jewel-Toned Nudibranch ---
+      function drawNudibranch(a, t) {
+        const u = t * 0.14 + a.phase;
+        const nx = a.homeNx + Math.sin(u) * a.rangeX;
+        const dir = Math.cos(u) >= 0 ? 1 : -1;
+        const ny = a.homeNy + Math.sin(nx * 24) * 0.004;
+        const x = nx * W;
+        const y = ny * H;
+        const sz = a.size * Math.min(W, H);
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(dir, 1);
+
+        // Soft undulating saffron-gold mantle skirt
+        ctx.fillStyle = '#e2ae48';
+        ctx.beginPath();
+        ctx.ellipse(0, sz * 0.06, sz * 0.74, sz * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rich cobalt-indigo body
+        const bg = ctx.createLinearGradient(0, -sz * 0.3, 0, sz * 0.2);
+        bg.addColorStop(0, '#3a62b8');
+        bg.addColorStop(1, '#1d3774');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sz * 0.62, sz * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Delicate orange-gold rhinophores (front) & feathery gill plume (back)
+        ctx.strokeStyle = '#ee9b42';
+        ctx.lineWidth = Math.max(1.2, sz * 0.08);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.38, -sz * 0.14);
+        ctx.lineTo(sz * 0.48, -sz * 0.36);
+        ctx.moveTo(sz * 0.30, -sz * 0.14);
+        ctx.lineTo(sz * 0.38, -sz * 0.34);
+        ctx.stroke();
+
+        // Feathery gill plume
+        ctx.fillStyle = '#f0a64c';
+        ctx.beginPath();
+        ctx.arc(-sz * 0.38, -sz * 0.14, sz * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // --- SURPRISE C: Giant Clam (Tridacna) with Shimmering Mantle ---
+      function drawGiantClam(a, t) {
+        const x = a.nx * W;
+        const y = a.ny * H;
+        const sz = a.size * Math.min(W, H);
+        const breathe = 0.84 + 0.16 * Math.sin(t * 0.65 + a.phase);
+
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Crevice shadow
+        ctx.fillStyle = 'rgba(6, 20, 30, 0.48)';
+        ctx.beginPath();
+        ctx.ellipse(0, sz * 0.16, sz * 0.72, sz * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Fluted pale limestone shell valves
+        ctx.fillStyle = '#8b9c94';
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.66, sz * 0.06);
+        ctx.quadraticCurveTo(-sz * 0.4, sz * 0.38, 0, sz * 0.36);
+        ctx.quadraticCurveTo(sz * 0.4, sz * 0.38, sz * 0.66, sz * 0.06);
+        ctx.quadraticCurveTo(0, -sz * 0.14, -sz * 0.66, sz * 0.06);
+        ctx.fill();
+
+        // Shimmering iridescent indigo-teal fluted mantle
+        const mg = ctx.createLinearGradient(-sz * 0.5, -sz * 0.15, sz * 0.5, sz * 0.15);
+        mg.addColorStop(0, '#1e5b78');
+        mg.addColorStop(0.32, '#2d939c');
+        mg.addColorStop(0.55, '#3b64a8');
+        mg.addColorStop(0.82, '#2c8e96');
+        mg.addColorStop(1, '#1a4c6b');
+
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        const lobes = 7;
+        for (let i = 0; i <= 36; i++) {
+          const ang = (i / 36) * Math.PI * 2;
+          const ruffle = 1 + 0.12 * Math.sin(ang * lobes);
+          const px = Math.cos(ang) * sz * 0.56 * ruffle;
+          const py = Math.sin(ang) * sz * 0.19 * breathe * ruffle - sz * 0.02;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Subtle iridescent turquoise shimmer highlight
+        ctx.strokeStyle = `rgba(128, 240, 232, ${0.42 + 0.2 * Math.sin(t * 1.4)})`;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // --- SURPRISE D: Graceful Moorish Idol ---
+      function drawMoorishIdol(a, t) {
+        const u = t * 0.13 + a.phase;
+        const nx = 0.50 + 0.30 * Math.sin(u);
+        const ny = 0.38 + 0.075 * Math.sin(u * 2.0 + 0.6);
+        const vx = 0.30 * 0.13 * Math.cos(u);
+        const facing = vx >= 0 ? 1 : -1;
+
+        const x = nx * W;
+        const y = ny * H;
+        const sz = a.size * Math.min(W, H);
+        const pennantWave = Math.sin(t * 2.2 + a.phase) * sz * 0.18;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(facing, 1);
+
+        // Iconic long trailing white dorsal pennant
+        ctx.strokeStyle = 'rgba(234, 242, 238, 0.88)';
+        ctx.lineWidth = Math.max(1.5, sz * 0.08);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.05, -sz * 0.48);
+        ctx.bezierCurveTo(-sz * 0.45, -sz * 1.15, -sz * 1.15, -sz * 0.95 + pennantWave, -sz * 1.75, -sz * 0.45 + pennantWave * 1.3);
+        ctx.stroke();
+
+        // Tail fin
+        ctx.fillStyle = '#1b2b34';
+        ctx.beginPath();
+        ctx.moveTo(-sz * 0.45, 0);
+        ctx.lineTo(-sz * 0.82, -sz * 0.28);
+        ctx.lineTo(-sz * 0.72, 0);
+        ctx.lineTo(-sz * 0.82, sz * 0.28);
+        ctx.closePath();
+        ctx.fill();
+
+        // Discoid body (clipped for bold cream / charcoal / saffron bands)
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.72, sz * 0.02); // Delicate snout
+        ctx.quadraticCurveTo(sz * 0.38, -sz * 0.45, -sz * 0.05, -sz * 0.56);
+        ctx.quadraticCurveTo(-sz * 0.52, -sz * 0.42, -sz * 0.48, 0);
+        ctx.quadraticCurveTo(-sz * 0.50, sz * 0.45, -sz * 0.04, sz * 0.54);
+        ctx.quadraticCurveTo(sz * 0.36, sz * 0.40, sz * 0.72, sz * 0.02);
+        ctx.closePath();
+        ctx.fillStyle = '#e5ece8';
+        ctx.fill();
+        ctx.clip();
+
+        // Broad dark charcoal vertical bands
+        ctx.fillStyle = '#1a2d36';
+        ctx.fillRect(sz * 0.06, -sz * 0.6, sz * 0.30, sz * 1.2);
+        ctx.fillRect(-sz * 0.46, -sz * 0.6, sz * 0.26, sz * 1.2);
+
+        // Warm saffron-yellow dorsal/snout accents
+        ctx.fillStyle = '#dfc056';
+        ctx.fillRect(-sz * 0.18, -sz * 0.6, sz * 0.24, sz * 0.42);
+        ctx.fillStyle = '#e08b46';
+        ctx.fillRect(sz * 0.46, -sz * 0.12, sz * 0.28, sz * 0.24);
+        ctx.restore();
+
+        // Eye
+        ctx.fillStyle = '#e6f2f0';
+        ctx.beginPath();
+        ctx.arc(sz * 0.26, -sz * 0.08, Math.max(1.4, sz * 0.075), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0e1d24';
+        ctx.beginPath();
+        ctx.arc(sz * 0.27, -sz * 0.08, Math.max(0.8, sz * 0.045), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawFaunaItem(a, t) {
+        switch (a.type) {
+          case 'schoolFish': drawSchoolFish(a, t); break;
+          case 'clownfish': drawClownfish(a, t); break;
+          case 'turtle': drawSeaTurtle(a, t); break;
+          case 'ray': drawSpottedRay(a, t); break;
+          case 'seahorse': drawSeahorse(a, t); break;
+          case 'jellyfish': drawJellyfish(a, t); break;
+          case 'crab': drawCrab(a, t); break;
+          case 'shrimp': drawCleanerShrimp(a, t); break;
+          case 'gardenEel': drawGardenEel(a, t); break;
+          case 'nudibranch': drawNudibranch(a, t); break;
+          case 'giantClam': drawGiantClam(a, t); break;
+          case 'moorishIdol': drawMoorishIdol(a, t); break;
+        }
+      }
+
+      // =========================================================================
+      // 13. MARINE SNOW MOTES, MICRO-BUBBLES & SUBTLE PAINTERLY VIGNETTE
+      // =========================================================================
+      function drawParticles(t, dt) {
+        ctx.save();
+        // Fine drifting marine snow motes
+        for (const m of motes) {
+          m.nx += (m.speedX + Math.sin(t * 0.4 + m.phase) * 0.002) * dt;
+          m.ny += (m.speedY + Math.cos(t * 0.35 + m.phase) * 0.0015) * dt;
+          if (m.nx < -0.02) m.nx = 1.02;
+          if (m.nx > 1.02) m.nx = -0.02;
+          if (m.ny < 0.02) m.ny = 0.94;
+          if (m.ny > 0.96) m.ny = 0.04;
+
+          const shimmer = 0.65 + 0.35 * Math.sin(t * 1.2 + m.phase);
+          ctx.fillStyle = `rgba(202, 240, 236, ${m.alpha * shimmer})`;
+          ctx.beginPath();
+          ctx.arc(m.nx * W, m.ny * H, m.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Occasional tiny rising micro-bubbles
+        for (const b of bubbles) {
+          b.ny -= b.speedY * dt;
+          if (b.ny < 0.02) {
+            b.ny = 0.84 + Math.random() * 0.1;
+          }
+          const bx = (b.nx + Math.sin(t * 1.8 + b.wobblePhase) * 0.006) * W;
+          const by = b.ny * H;
+          ctx.strokeStyle = 'rgba(206, 248, 246, 0.32)';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(232, 255, 252, 0.48)';
+          ctx.beginPath();
+          ctx.arc(bx - b.r * 0.32, by - b.r * 0.32, b.r * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawUnderwaterVignette() {
+        const vg = ctx.createRadialGradient(W * 0.5, H * 0.46, Math.min(W, H) * 0.32, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
+        vg.addColorStop(0, 'rgba(4, 24, 36, 0)');
+        vg.addColorStop(1, 'rgba(3, 18, 28, 0.36)');
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // =========================================================================
+      // 14. MAIN ANIMATION LOOP & RESIZE HANDLING
+      // =========================================================================
+      function handleResize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(W * DPR);
+        canvas.height = Math.floor(H * DPR);
+        renderStaticTerrain();
+      }
+
+      let lastTime = 0;
+
+      function animate(now) {
+        const t = now * 0.001;
+        const dt = lastTime ? Math.min(0.05, (now - lastTime) * 0.001) : 0.016;
+        lastTime = now;
+
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+        // 1. Cached painterly water, distant ridges, sand & sculpted terraced rock mound
+        ctx.drawImage(terrainCanvas, 0, 0, W, H);
+
+        // 2. Back volumetric god rays & animated caustic shimmer
+        drawSurfaceAndGodRays(t, false);
+        drawCaustics(t);
+
+        // 3. Determine exact active flora & fauna for current slider values
+        const { activeFlora, activeFauna } = getActiveOrganisms(state.points, state.balance);
+        largeGliders.length = 0;
+
+        let renderedFlora = 0;
+        let renderedFauna = 0;
+
+        // 4. Back-layer flora (tall kelp, background sea fans, upper staghorns)
+        for (const f of activeFlora) {
+          if (f.layer === 0) {
+            drawFloraItem(f, t, state.points);
+            renderedFlora++;
+          }
+        }
+
+        // 5. Back-layer fauna (spotted ray, background school fish)
+        for (const a of activeFauna) {
+          if (a.layer === 0) {
+            drawFaunaItem(a, t);
+            renderedFauna++;
+          }
+        }
+
+        // 6. Mid/foreground flora (plate corals, anemones, bushes, algae, seagrass, staghorns)
+        for (const f of activeFlora) {
+          if (f.layer !== 0) {
+            drawFloraItem(f, t, state.points);
+            renderedFlora++;
+          }
+        }
+
+        // 7. Foreground fauna (turtle, clownfish, seahorses, jellyfish, crab, shrimp, eels, clam, nudibranch, Moorish idol)
+        for (const a of activeFauna) {
+          if (a.layer !== 0) {
+            drawFaunaItem(a, t);
+            renderedFauna++;
+          }
+        }
+
+        // 8. Subtle foreground sunbeams, drifting marine snow motes, micro-bubbles & vignette
+        drawSurfaceAndGodRays(t, true);
+        drawParticles(t, dt);
+        drawUnderwaterVignette();
+
+        // 9. Update synchronized readout only when counts change
+        if (renderedFlora !== state.lastFloraReadout || renderedFauna !== state.lastFaunaReadout) {
+          state.lastFloraReadout = renderedFlora;
+          state.lastFaunaReadout = renderedFauna;
+          countReadoutEl.textContent = `Flora: ${renderedFlora} · Fauna: ${renderedFauna}`;
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      // Initialize once on window load
+      window.addEventListener('resize', handleResize);
+      window.onload = function () {
+        initFloraPool();
+        initFaunaPool();
+        initParticles();
+        handleResize();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
