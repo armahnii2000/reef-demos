@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Embed playback test</title></head>
+<body style="font-family:sans-serif;background:#062a33;color:#eaf6f6;padding:16px">
+<h3>YouTube embed playback test — same facade code as the fixed Space</h3>
+<div class="card">
+  <p>Mr. Ray — Finding Nemo (ufxGw8EqY5Q)</p>
+  <button class="facade" data-yt="ufxGw8EqY5Q" style="font-size:20px;padding:14px 22px">▶ Play Mr. Ray</button>
+  <div class="slot"></div>
+</div>
+<div class="card">
+  <p>Ponyo trailer (h6XP82TyFWw)</p>
+  <button class="facade" data-yt="h6XP82TyFWw" style="font-size:20px;padding:14px 22px">▶ Play Ponyo</button>
+  <div class="slot"></div>
+</div>
+<script>
+document.querySelectorAll('.facade').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    var slot = btn.parentElement.querySelector('.slot');
+    var f = document.createElement('iframe');
+    f.width = '560'; f.height = '315';
+    f.src = 'https://www.youtube.com/embed/' + btn.dataset.yt + '?autoplay=1&rel=0';
+    f.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation allow-popups');
+    f.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');
+    f.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
+    f.setAttribute('allowfullscreen','');
+    slot.appendChild(f);
+    btn.style.display='none';
+  });
+});
+</script>
+</body></html>
